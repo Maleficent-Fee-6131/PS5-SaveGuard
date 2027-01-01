@@ -25,15 +25,15 @@ function baseWorldData() {
     { backup_id: 'backup_000002', game_name: 'NFS Unbound', name: 'NFS Unbound', title_id: 'PPSA01717', platform: 'PS5', user_id: 'u1', integrity_status: 'verified', payload_available: true, created_at: '2026-01-01T03:04:05Z', size_bytes: 1024, size_uncompressed_bytes: 2048, destination: 'm2', backup_type: 'automatic', protected: true, checksum: 'def', note: '', trigger: 'auto', mirror: { destination: 'm2', verified: true } },
     { backup_id: 'backup_000001', game_name: 'Stray', name: 'Stray', title_id: 'PPSA02100', platform: 'PS5', user_id: 'u1', integrity_status: 'corrupt', payload_available: false, created_at: '2025-12-31T03:04:05Z', size_bytes: 500, size_uncompressed_bytes: 0, destination: 'local', backup_type: 'automatic', protected: false, checksum: '', note: '', trigger: 'auto', mirror: null }
   ];
-  const config = { enabled: true, backup_destination: 'usb', fallback_destination: 'm2', fallback_enabled: true, minimum_playtime_minutes: 10, max_versions: 5, backup_on_game_exit: true, backup_on_game_switch: true, backup_on_crash: false, only_changed_saves: true, keep_weekly_backup: true, keep_monthly_backup: true, verify_integrity: true, notifications: 'errors', excluded_games: [], language: 'de', update_url: '' };
-  const storage = { preferred_destination: 'usb', active_destination: 'm2', fallback_active: true, fallback_destination: 'm2', fallback_enabled: true, destinations: { m2: { available: true, writable: true, total_bytes: 1e9, free_bytes: 5e8, mount: '/mnt/m2' }, usb: { available: false, writable: false, total_bytes: 0, free_bytes: 0, mount: null, reason: 'not_connected' }, internal: { available: true, writable: true, total_bytes: 2e9, free_bytes: 1e9, mount: '/data' } }, local: { path: '/data/PS5SaveGuard/backups', total_bytes: 1e9, free_bytes: 8e8, backups_count: 3, backups_bytes: 3000 } };
+  const config = { enabled: true, backup_destination: 'usb', backup_destinations: ['usb'], fallback_destination: 'm2', fallback_enabled: true, minimum_playtime_minutes: 10, max_versions: 5, backup_on_game_exit: true, backup_on_game_switch: true, backup_on_crash: false, only_changed_saves: true, keep_weekly_backup: true, keep_monthly_backup: true, verify_integrity: true, notifications: 'errors', excluded_games: [], language: 'de', update_url: '', compat_sync_url: '' };
+  const storage = { preferred_destination: 'usb', active_destination: 'm2', fallback_active: true, fallback_destination: 'm2', fallback_enabled: true, destinations: { m2: { available: true, writable: true, total_bytes: 1e9, free_bytes: 5e8, mount: '/mnt/m2' }, usb: { available: false, writable: false, total_bytes: 0, free_bytes: 0, mount: null, reason: 'not_connected' }, internal: { available: true, writable: true, total_bytes: 2e9, free_bytes: 1e9, mount: '/data' }, local: { available: true, writable: true, total_bytes: 1e9, free_bytes: 8e8, mount: '/data' } }, local: { path: '/data/PS5SaveGuard/backups', total_bytes: 1e9, free_bytes: 8e8, backups_count: 3, backups_bytes: 3000 } };
   const status = { service: { api_version: '1.0', backend_version: APP_VERSION, mode: 'console' }, automation: { paused: false, enabled: true, minimum_playtime_minutes: 10, current_session: null }, active_operation: null, last_operation: null, backups: { counts: { total: 3, verified: 2, unverified: 0, corrupt: 1, missing: 0, protected: 1 }, total_bytes: 3000, last_backup_at: '2026-01-02T03:04:05Z' } };
   const logs = [
     { level: 'error', event: 'backup_failed', message: 'Backup failed: timeout for device /long/path', timestamp: '2026-01-02T03:04:05Z', id: 'ev1', details: { reason: true, path: '/very/long/path' } },
     { level: 'warning', event: 'mirror_delete_failed', message: 'Could not remove console copy', timestamp: '2026-01-01T01:00:00Z', id: 'ev2' },
     { level: 'info', event: 'backup_created', message: 'Backup created', timestamp: '2025-12-31T00:00:00Z', id: 'ev3' }
   ];
-  const methods = ['get_status', 'get_version', 'get_capabilities', 'get_config', 'get_games', 'get_backups', 'get_logs', 'get_storage_info', 'get_gamedb_info', 'delete_save_data', 'native_reregion_backup', 'check_reregion', 'get_game_variants', 'reload_gamedb', 'clear_cover_cache', 'set_config', 'create_backup', 'restore_backup', 'delete_backup', 'protect_backup', 'verify_backup', 'pause_service', 'resume_service', 'set_save_compatibility', 'rollback_native_reregion', 'import_backups', 'get_progress', 'get_native_reregion_progress'];
+  const methods = ['get_status', 'get_version', 'get_capabilities', 'get_config', 'get_games', 'get_backups', 'get_logs', 'get_storage_info', 'get_gamedb_info', 'delete_save_data', 'native_reregion_backup', 'check_reregion', 'get_game_variants', 'reload_gamedb', 'install_gamedb_update', 'clear_cover_cache', 'set_config', 'create_backup', 'restore_backup', 'delete_backup', 'protect_backup', 'verify_backup', 'pause_service', 'resume_service', 'set_save_compatibility', 'export_save_compatibility_sync', 'apply_save_compatibility_sync', 'rollback_native_reregion', 'import_backups', 'get_progress', 'get_native_reregion_progress'];
   return { games, backups, config, storage, status, logs, methods };
 }
 
@@ -41,7 +41,9 @@ async function makeWorld(opts = {}) {
   const env = loadBundle(PRE);
   const d = baseWorldData();
   for (const k of ['games', 'backups', 'config', 'storage', 'status', 'logs']) if (opts[k] !== undefined) d[k] = opts[k];
+  if (!Array.isArray(d.config.backup_destinations) || !d.config.backup_destinations.length) d.config.backup_destinations = [d.config.backup_destination || 'm2'];
   if (opts.methods) d.methods = opts.methods;
+  if (opts.savesBackedUp) for (const g of (d.games || [])) { if (!g || g.has_save === false) continue; const users = Array.isArray(g.users) && g.users.length ? g.users : [g]; for (const u of users) { if (!u.last_backup_id) u.last_backup_id = 'backup_full_test'; u.last_backup_integrity = 'verified'; u.backup_count = Math.max(1, Number(u.backup_count) || 0); } if (!g.last_backup_id) g.last_backup_id = 'backup_full_test'; }
   const w = { ...d, env, calls: [], custom: {}, offline: false, rpcOverride: null };
   for (const [p, v] of Object.entries(opts.files || {})) env.files.set(p, v);
   if (opts.fsFail) env.sandbox.__mockFS.writeFile = (p, v) => { if (opts.fsFail(p)) throw new Error('write failed'); env.files.set(p, String(v)); };
@@ -104,19 +106,17 @@ test('offline tabs: no phantom loading, active games tab gets focus, retry repop
   assert(!app.byKey('offlineRetry') && app.buttons().some(b => b.props.focusKey?.startsWith('log_')));
 });
 
-test('settings after endpoint reset reanchor at the standard connection on loss and recovery', async () => {
+test('settings top section order, removed connection/motion UI, storage targets kept', async () => {
   const { app, w, env } = await makeWorld();
   const focus = [];
   env.sg.manager.focus = key => { focus.push(key); return true; };
-  await app.pressKey('navTab5');
-  for (const offline of [true, false]) {
-    w.offline = offline;
-    focus.length = 0;
-    await app.pressKey('connDefault');
-    await app.flush(80);
-    assert.strictEqual(focus.at(-1), 'connDefault');
-    assert.strictEqual(!!app.byKey('toggle_enabled'), !offline);
-  }
+  await app.pressKey('navTab5'); await app.flush(30); await app.settle();
+  const keys = app.buttons().map(b => b.props.focusKey).filter(Boolean);
+  assert.deepStrictEqual(keys.filter(k => k.startsWith('rowPanel')).slice(0, 3), ['rowPanelGamedb', 'rowPanelUpdates', 'rowPanelAbout'], 'database/update/about first: ' + keys.slice(0, 12));
+  for (const k of ['connDefault', 'connAddr', 'connToken', 'rowReduceMotion', 'rowDest']) assert(!app.byKey(k), 'removed UI control absent: ' + k);
+  assert(!app.last().text.includes('Weniger Bewegung'), 'motion setting removed');
+  assert(app.byKey('rowFallback') && app.byKey('dest_m2') && app.byKey('dest_usb') && app.byKey('dest_internal') && app.byKey('dest_local'), 'storage targets and fallback kept');
+  assert.strictEqual(w.calls.filter(c => c.method === 'set_config').length, 0, 'opening settings does not write');
 });
 
 test('about has a reachable closing action beyond the last hint and restores the opener', async () => {
@@ -127,11 +127,13 @@ test('about has a reachable closing action beyond the last hint and restores the
   await app.pressKey('rowPanelAbout');
   await app.flush();
   assert.strictEqual(focus.at(-1), 'aboutStart');
-  assert(app.byKey('aboutLanguage'));
+  assert(app.byKey('aboutReRegion'));
   const t = app.last().text;
-  assert(t.includes('keine System-Push-Meldungen.'));
-  assert(t.indexOf('Schließen') < t.indexOf('GUI-Version'));
-  assert(t.lastIndexOf('Schließen') > t.lastIndexOf('keine System-Push-Meldungen.'));
+  assert(t.includes('Re-Region: Beta'));
+  const startIdx = app.nodes.findIndex(n => n.props.focusKey === 'aboutStart');
+  const closeIdx = app.nodes.findIndex(n => n.props.focusKey === 'aboutClose');
+  const between = startIdx >= 0 && closeIdx > startIdx ? app.nodes.slice(startIdx, closeIdx) : [];
+  assert(between.some(n => n.text.includes('Re-Region: Beta')), 'closing action after about hints');
   await app.pressKey('aboutClose');
   await app.flush();
   assert(!app.byKey('aboutStart'));
@@ -179,7 +181,7 @@ test('02 storage: missing USB, fallback M.2, local-only and read-only are distin
   let t = x.app.last().text;
   assert(t.includes('Gewähltes Ziel: USB · Nicht verfügbar'), 'selected USB unavailable');
   assert(t.includes('Aktives Ziel: M.2 SSD (Ersatz)'), 'fallback active shown');
-  assert(t.includes('Externe Kopie: Verfügbar · /mnt/m2/PS5SaveGuard'), 'external copy separately');
+  assert(t.includes('Externe Kopie: M.2 SSD · /mnt/m2/PS5SaveGuard'), 'external copy separately');
   assert(t.includes('Lokales Repository: /data/PS5SaveGuard/backups'), 'local repo separately');
   // no external target available
   x = await makeWorld({ storage: { ...baseWorldData().storage, active_destination: null, fallback_active: false }, config: { ...baseWorldData().config, fallback_enabled: false } });
@@ -188,7 +190,7 @@ test('02 storage: missing USB, fallback M.2, local-only and read-only are distin
   assert(t.includes('Das gewählte Ziel ist nicht verfügbar.'), 'warning');
   // local only
   const st = baseWorldData().storage; st.active_destination = 'local'; st.fallback_active = false;
-  x = await makeWorld({ storage: st, config: { ...baseWorldData().config, backup_destination: 'local' } });
+  x = await makeWorld({ storage: st, config: { ...baseWorldData().config, backup_destination: 'local', backup_destinations: ['local'] } });
   t = x.app.last().text;
   assert(t.includes('Gewähltes Ziel: Nur lokales Ziel') && t.includes('Nur lokale Kopie – keine externe Sicherung.'), 'local only distinct');
   // read-only selected
@@ -200,7 +202,7 @@ test('02 storage: missing USB, fallback M.2, local-only and read-only are distin
 
 test('03 last backup card uses the backup record destination, not current config', async () => {
   const d = baseWorldData();
-  d.config.backup_destination = 'm2'; d.backups[0].destination = 'usb';
+  d.config.backup_destination = 'm2'; d.config.backup_destinations = ['m2']; d.config.fallback_enabled = false; d.config.fallback_destination = 'usb'; d.backups[0].destination = 'usb';
   const { app } = await makeWorld({ config: d.config, backups: d.backups });
   const texts = app.last().texts;
   const i = texts.indexOf('Letztes Backup');
@@ -217,7 +219,7 @@ test('03 last backup card uses the backup record destination, not current config
 test('04 automation readiness distinguishes paused, disabled, missing target, no trigger, local only, 0 min', async () => {
   const d = baseWorldData();
   let x = await makeWorld({ config: { ...d.config, minimum_playtime_minutes: 10 } });
-  assert(x.app.last().text.includes('Automatische Sicherung: Aktiv (M.2)') && !x.app.last().text.includes('Handlungsbedarf') && x.app.last().text.includes('Nach mindestens 10 Minuten Spielzeit') && x.app.last().text.includes('Auslöser: Bei Spielende, Bei Spielwechsel'), 'active fallback target with triggers');
+  assert(x.app.last().text.includes('Automatische Sicherung: Ersatzziel aktiv: M.2 SSD') && !x.app.last().text.includes('Handlungsbedarf') && x.app.last().text.includes('Nach mindestens 10 Minuten Spielzeit') && x.app.last().text.includes('Auslöser: Bei Spielende, Bei Spielwechsel'), 'active fallback target with triggers');
   const stUsb = clone(d.storage);
   stUsb.preferred_destination = 'usb'; stUsb.active_destination = 'usb'; stUsb.fallback_active = false;
   stUsb.destinations.usb = { ...stUsb.destinations.usb, available: true, writable: true, mount: '/mnt/usb0', reason: null };
@@ -235,21 +237,23 @@ test('04 automation readiness distinguishes paused, disabled, missing target, no
   const stNoExt = clone(d.storage); stNoExt.active_destination = null; stNoExt.fallback_active = false;
   x = await makeWorld({ storage: stNoExt, config: { ...d.config, fallback_enabled: false } });
   assert(x.app.last().text.includes('Automatische Sicherung: Inaktiv (USB nicht vorhanden)'), 'missing USB target');
-  const stNoM2 = clone(d.storage); stNoM2.active_destination = null; stNoM2.fallback_active = false;
-  x = await makeWorld({ storage: stNoM2, config: { ...d.config, backup_destination: 'm2', fallback_enabled: false, fallback_destination: 'usb' } });
+  const stNoM2 = clone(d.storage); stNoM2.active_destination = null; stNoM2.fallback_active = false; stNoM2.destinations.m2 = { available: false, writable: false, total_bytes: 0, free_bytes: 0, mount: null, reason: 'not_connected' };
+  x = await makeWorld({ storage: stNoM2, config: { ...d.config, backup_destination: 'm2', backup_destinations: ['m2'], fallback_enabled: false, fallback_destination: 'usb' } });
   assert(x.app.last().text.includes('Automatische Sicherung: Inaktiv (M.2 nicht vorhanden)'), 'missing M.2 target');
   const stLocal = clone(d.storage); stLocal.active_destination = 'local'; stLocal.fallback_active = false; stLocal.destinations.local = { ...stLocal.local, id: 'local', available: true, writable: true };
-  x = await makeWorld({ storage: stLocal, config: { ...d.config, backup_destination: 'local' } });
+  x = await makeWorld({ storage: stLocal, config: { ...d.config, backup_destination: 'local', backup_destinations: ['local'] } });
   assert(x.app.last().text.includes('Automatische Sicherung: Nur lokale Kopie') && !x.app.last().text.includes('Aktiv ('), 'local only state');
 });
 
 // ---------- 05 storage cards ----------
-test('05 storage cards show status once, label primary/fallback, are focusable, list has bottom padding', async () => {
+test('05 storage cards show status once, label primary/fallback, stay visible as info fields without X action, list has bottom padding', async () => {
   const { app, w } = await makeWorld();
   const t = app.last().text;
   assert((t.match(/Nicht angeschlossen/g) || []).length === 1, 'Nicht angeschlossen only once');
   assert(t.includes('Primärziel') && t.includes('Ersatzziel'), 'primary/fallback labels');
-  assert(app.byKey('storage_m2') && app.byKey('storage_usb') && app.byKey('storage_internal'), 'storage cards focusable');
+  assert(app.byKey('storage_m2') && app.byKey('storage_usb') && app.byKey('storage_internal'), 'storage cards remain visible fields');
+  const cardNodes = [app.byKey('storage_m2'), app.byKey('storage_usb'), app.byKey('storage_internal')];
+  assert(cardNodes.every((n) => typeof n.props.onPress !== 'function' && !n.props.whilePress && /Verbunden|Nicht angeschlossen|Unbekannt/.test(n.text)), 'storage cards are info fields without X action');
   const pageMotion = app.nodes.find((n) => n.type === 'motionView' && n.props.style && typeof n.props.style === 'object' && (n.props.style.paddingBottom === 24 || n.props.style.paddingBottom === 48));
   assert(pageMotion, 'content paddingBottom 24/48 (A/C)');
   assert(t.includes('Belegt') && t.includes('Frei'), 'bar labels');
@@ -297,8 +301,8 @@ test('06/08 counters use named units and action plan; Alle sichern is disabled w
 test('07 game detail stays in Spiele context; back restores list; Alle Sicherungen is explicit switch', async () => {
   const { app } = await makeWorld();
   await app.pressKey('navTab1');
-  await app.pressKey('subTab1'); // switch to not installed, then back to installed
-  await app.pressKey('subTab0');
+  assert.strictEqual(app.action('r2'), true, 'R2 switches to not installed'); await app.settle();
+  assert.strictEqual(app.action('l2'), true, 'L2 switches back to installed'); await app.settle();
   const card = app.nodes.find((n) => n.type === 'motionView' && typeof n.props.onPress === 'function' && n.text.includes('NFS Unbound') && n.text.includes('PPSA01717'));
   assert(card, 'game card'); card.props.onPress(); await app.settle();
   let t = app.last().text;
@@ -480,7 +484,8 @@ test('16 during loading of the list no restore/delete action can open', async ()
   await app.renderOnce(); await app.settle();
   // renderNow after navigate (no settle awaiting gate?)
   let t = app.last().text;
-  assert(t.includes('Sicherungen werden geladen …') || t.includes('Lädt …'), 'loading visible: ' + t.slice(-300));
+  assert(t.includes('Sicherungen werden geladen, bitte warten') || t.includes('Lädt …'), 'loading visible: ' + t.slice(-300));
+  assert(!app.buttons().some((b) => /Aktualisieren/.test(b.text)), 'no refresh action during loading');
   assert(!app.buttons().some((b) => b.props.focusKey === 'bkRestoreAll'), 'restore not pressable while loading');
   assert(!app.buttons().some((b) => b.props.focusKey === 'bkDeleteAll'), 'delete not pressable while loading');
   gate.resolve(); await app.flush(60); await app.settle();
@@ -711,14 +716,15 @@ test('23/45 focus overrides only reference existing keys', async () => {
   const z = await makeWorld({ noSettle: true }); z.w.offline = true; await z.app.settle();
   await z.app.pressKey('navTab2'); await z.app.flush(30);
   let keys = new Set(z.app.nodes.map((n) => n.props.focusKey).filter(Boolean));
-  let bad = z.app.nodes.filter((n) => (n.props.nextFocusUp || n.props.nextFocusDown || n.props.nextFocusLeft || n.props.nextFocusRight) && ![n.props.nextFocusUp, n.props.nextFocusDown, n.props.nextFocusLeft, n.props.nextFocusRight].filter(Boolean).every((k) => keys.has(k)));
+  const valid = (k) => k == null || typeof k === 'function' || keys.has(k);
+  let bad = z.app.nodes.filter((n) => ![n.props.nextFocusUp, n.props.nextFocusDown, n.props.nextFocusLeft, n.props.nextFocusRight].every(valid));
   assert.strictEqual(bad.length, 0, 'offline backup focus overrides valid: ' + JSON.stringify(bad.map((b) => [b.props.focusKey, b.props.nextFocusUp, b.props.nextFocusDown])));
   // online re-region / backups
-  const { app } = await makeWorld();
+  const { app } = await makeWorld({ savesBackedUp: true });
   for (const tab of ['navTab2', 'navTab3', 'navTab1', 'navTab5']) {
     await app.pressKey(tab); await app.flush(30); await app.settle();
     keys = new Set(app.nodes.map((n) => n.props.focusKey).filter(Boolean));
-    bad = app.nodes.filter((n) => [n.props.nextFocusUp, n.props.nextFocusDown].filter(Boolean).some((k) => !keys.has(k)));
+    bad = app.nodes.filter((n) => ![n.props.nextFocusUp, n.props.nextFocusDown, n.props.nextFocusLeft, n.props.nextFocusRight].every((k) => k == null || typeof k === 'function' || keys.has(k)));
     assert.strictEqual(bad.length, 0, tab + ' focus overrides valid: ' + JSON.stringify(bad.map((b) => [b.props.focusKey, b.props.nextFocusUp, b.props.nextFocusDown])));
   }
 });
@@ -734,7 +740,7 @@ test('25/27 Re-Region checks update row-by-row, error can be retried, long title
     { ...d.games[0], title_id: 'INST2', concept_id: 102, db_game_key: 'k2', name: 'Second Game', installed: true, has_save: true, db_region: 'EU', users: [{ user_id: 'u1' }] },
     { ...d.games[1], title_id: 'SAVE2', concept_id: 102, db_game_key: 'k2', name: 'Save Two', installed: false, has_save: true, db_region: 'US', users: [{ user_id: 'u1' }] }
   ];
-  const { app, w } = await makeWorld({ games: d.games });
+  const { app, w } = await makeWorld({ games: d.games, savesBackedUp: true });
   const defs = { SAVE1: deferred(), SAVE3: deferred(), SAVE2: deferred() };
   let save3Calls = 0;
   w.custom.check_reregion = async (p) => {
@@ -751,12 +757,12 @@ test('25/27 Re-Region checks update row-by-row, error can be retried, long title
   assert(t.includes(longName) && t.includes('Zielregion: EU') && t.includes('Zurück zur Liste') && !t.includes('Installierte Region:'), 'detail layout: target once, full title, back');
   assert((t.match(/Wird geprüft …/g) || []).length === 2, 'two detail rows pending');
   defs.SAVE1.resolve({ status: 'unknown', transfer_supported: true, native_transfer: { supported: true } }); await app.flush(40); await app.settle();
-  t = app.last().text; assert(t.includes('Nicht im Spiel getestet') && t.includes('Wird geprüft …'), 'first row ready while second pending: ' + t.slice(-400));
+  t = app.last().text; assert(t.includes('Ungetestet') && t.includes('Wird geprüft …'), 'first row ready while second pending: ' + t.slice(-400));
   defs.SAVE3.reject(new Error('check timeout')); await app.flush(40); await app.settle();
   t = app.last().text; assert(t.includes('Prüfung fehlgeschlagen') && app.buttons().some((b) => (b.props.focusKey || '').startsWith('reRetry_')), 'failed row with retry');
   const retry = app.buttons().find((b) => (b.props.focusKey || '').startsWith('reRetry_'));
   retry.props.onPress(); await app.flush(40); await app.settle();
-  t = app.last().text; assert(t.includes('Bestätigt') && !t.includes('Prüfung fehlgeschlagen'), 'retry succeeded: ' + t.slice(-400));
+  t = app.last().text; assert(t.includes('Unterstützt') && !t.includes('Prüfung fehlgeschlagen'), 'retry succeeded: ' + t.slice(-400));
   app.back(); await app.settle();
   assert(app.last().text.includes('Re-Region') && app.last().text.includes('Saves mit abweichender Title-ID'), 'back to list');
   // invalid selection is cleared when the game disappears from the list
@@ -774,7 +780,7 @@ test('26 port job: loading cancel, running modal lock/background, result reopene
     { ...d.games[0], title_id: 'INST1', concept_id: 101, db_game_key: 'k1', name: 'Inst Game', installed: true, has_save: true, db_region: 'EU', users: [{ user_id: 'u1' }] },
     { ...d.games[1], title_id: 'SAVE1', concept_id: 101, db_game_key: 'k1', name: 'Save Game', installed: false, has_save: true, db_region: 'US', users: [{ user_id: 'u1', last_backup_id: 'backup_000003' }] }
   ];
-  const { app, w, env } = await makeWorld({ games: d.games });
+  const { app, w, env } = await makeWorld({ games: d.games, savesBackedUp: true });
   w.custom.get_game_variants = async () => ({ variants: [{ title_id: 'INST1', name: 'Inst Game', region: 'EU', platform: 'PS5' }] });
   w.custom.check_reregion = async () => ({ status: 'confirmed', transfer_supported: true, native_transfer: { supported: true } });
   const nativeDef = deferred();
@@ -823,7 +829,7 @@ test('26 port job: loading cancel, running modal lock/background, result reopene
   assert.strictEqual(second.earlier[0].snapshot_dir, savedPort.snapshot_dir);
   assert(!second.earlier[0].earlier, 'flat queue, no nested history');
   // unknown case fresh world
-  const y = await makeWorld({ games: d.games });
+  const y = await makeWorld({ games: d.games, savesBackedUp: true });
   y.w.custom.get_game_variants = async () => ({ variants: [{ title_id: 'INST1', name: 'Inst Game', region: 'EU', platform: 'PS5' }] });
   y.w.custom.check_reregion = async () => ({ status: 'confirmed', transfer_supported: true, native_transfer: { supported: true } });
   y.w.custom.native_reregion_backup = async () => { const e = new Error('Zeitüberschreitung bei native_reregion_backup'); e.code = 'TIMEOUT'; throw e; };
@@ -927,6 +933,49 @@ test('feedback queue, disk failures, missing snapshot and safe local retry', asy
   assert.strictEqual(calls(missing),0);
 });
 
+test('community compatibility sync uploads explicit reports, imports updates and survives offline failures', async () => {
+  const report = { source_title_id: 'PPSA01717', target_title_id: 'PPSA01716', source_platform: 'PS5', target_platform: 'PS5', tested_game_version: '', edition: '', required_dlc: '', status: 'confirmed', tested_at: '2027-01-01' };
+  const remote = { source_title_id: 'PPSA02101', target_title_id: 'PPSA02100', source_platform: 'PS5', target_platform: 'PS5', tested_game_version: '', edition: '', required_dlc: '', status: 'incompatible', tested_at: '2027-01-02', revision: 9 };
+  const base = baseWorldData();
+  function setup(env, w, netMode) {
+    let next = 1; const snaps = new Map(); const net = env.sandbox.__ps5ReactNative.network;
+    w.syncRequests = [];
+    w.custom.export_save_compatibility_sync = async () => ({ available: true, pending: 1, reports: [report] });
+    w.custom.apply_save_compatibility_sync = async (params) => { w.applied = params; return { ok: true }; };
+    net.request = (url, opts) => {
+      const id = next++;
+      if (netMode === 'throw') throw new Error('offline');
+      if (!String(url).startsWith('https://sync.test/')) {
+        const x = '{}'; snaps.set(id, { id, state: 'completed', status: 404, body: x, total: x.length, received: x.length, written: x.length, bytesPerSecond: 1, connections: 1, retries: 0, bufferedBytes: 0 }); return id;
+      }
+      const body = JSON.parse(opts.body || '{}');
+      w.syncRequests.push({ url, method: opts.method, body });
+      if (netMode === 'fail') { snaps.set(id, { id, state: 'failed', status: 0, error: 'offline' }); return id; }
+      const out = JSON.stringify({ ok: true, revision: 9, accepted: body.reports.map(r => ({ ...r, revision: 9 })), rejected: [], entries: [remote] });
+      snaps.set(id, { id, state: 'completed', status: 200, body: out, total: out.length, received: out.length, written: out.length, bytesPerSecond: 1, connections: 1, retries: 0, bufferedBytes: 0 });
+      return id;
+    };
+    net.poll = () => [...snaps.values()]; net.cancel = () => {};
+  }
+  async function pump(app, env) { for (let i = 0; i < 5; i++) { env.tick(); await app.flush(30); await app.settle(); } }
+  // Successful sync on startup
+  const { app, env, w } = await makeWorld({ config: { ...base.config, compat_sync_url: 'https://sync.test/' }, methods: base.methods, setup: (e, world) => setup(e, world, 'ok') });
+  await pump(app, env);
+  assert(w.syncRequests.length === 1 && w.syncRequests[0].url === 'https://sync.test/v1/compat/sync' && w.syncRequests[0].method === 'POST', 'sync POST endpoint');
+  assert(w.syncRequests[0].body.reports.length === 1 && w.syncRequests[0].body.reports[0].source_title_id === 'PPSA01717' && !('notes' in w.syncRequests[0].body.reports[0]), 'explicit report uploaded');
+  assert(w.applied && w.applied.revision === 9 && w.applied.accepted.length === 1 && w.applied.entries.length === 1 && w.applied.entries[0].status === 'incompatible', 'remote entries applied through agent');
+  // Offline: feedback is still saved locally and no apply happens
+  const path = '/data/PS5SaveGuard/saveguard-last-port.json';
+  const pending = { backup_id: 'backup_000099', backup_title_id: 'PPSA01717', target_title_id: 'PPSA01716', user_id: 'u1', snapshot_dir: '/data/snap/pending', created_at: '01.01.2027 12:00 UTC', slots: 5, st: 5, ms: 2, ow: true, gn: 'NFS Unbound', tn: 'NFS Unbound US', pending: true };
+  const off = await makeWorld({ files: { [path]: JSON.stringify(pending) }, config: { ...base.config, compat_sync_url: 'https://sync.test' }, methods: base.methods, setup: (e, world) => setup(e, world, 'throw') });
+  await pump(off.app, off.env);
+  await off.app.pressKey('portConfirmOk'); await off.app.flush(50); await off.app.settle();
+  await pump(off.app, off.env);
+  assert(off.w.calls.some(c => c.method === 'set_save_compatibility'), 'local report still saved offline');
+  assert(!off.w.applied, 'offline sync never applies remote data');
+  assert(JSON.parse(off.env.files.get(path)).pending === false, 'offline sync does not disturb local feedback');
+});
+
 // ---------- 30/31/32 logs ----------
 test('30/31/32 log rows focusable, detail/back, loading state, isolated errors, buffered new events, readable details', async () => {
   const d = baseWorldData();
@@ -969,105 +1018,90 @@ test('30/31/32 log rows focusable, detail/back, loading state, isolated errors, 
 });
 
 // ---------- 33 connection reset ----------
-test('33 connection switch resets all console-scoped state and ignores late old responses', async () => {
-  const d = baseWorldData();
-  const { app, w, env } = await makeWorld({ files: { '/data/PS5SaveGuard/saveguard-last-port.json': JSON.stringify({ backup_id: 'backup_000003', backup_title_id: 'PPSA01716', target_title_id: 'PPSA01717', snapshot_dir: '/old/snap', created_at: '2026-01-02T03:04:05Z' }) } });
-  await app.pressKey('navTab5'); await app.flush(30); await app.settle();
-  await app.pressKey('rowPanelGamedb'); await app.settle();
-  assert(app.last().text.includes('test') && app.last().text.includes('10') && app.last().text.includes('Releases'), 'A gdb loaded');
-  await app.pressKey('navTab3'); await app.flush(40); await app.settle();
-  assert(app.last().text.includes('Letzte Portierung') && app.last().text.includes('/old/snap') === false, 'A last port hint shown');
+test('33 connection UI removed while internal connection functions and reset path remain', async () => {
+  const src = fs.readFileSync(PRE, 'utf8');
+  assert(src.includes('changeConnection') && src.includes('setConnection({ base, token })') && src.includes('connectionRevision.current++'), 'internal connection machinery preserved');
+  const { app } = await makeWorld();
   await app.pressKey('navTab5'); await app.settle();
-  await app.pressKey('rowPanelGamedb'); await app.settle();
-  // make get_gamedb_info delayed on A, press refresh, then switch connection
-  const oldDef = deferred();
-  w.rpcOverride = async (m) => { if (m === 'get_gamedb_info') return oldDef.promise; return undefined; };
-  const gdbRefBtn = app.byKey('gdbRefresh'); assert(gdbRefBtn, 'gdb refresh button'); gdbRefBtn.props.onPress(); await sleep(5); await app.renderOnce();
-  // switch connection via default button
-  w.rpcOverride = null;
-  // B status delayed to observe connecting state
-  const bStatus = deferred(); let switched = false;
-  w.rpcOverride = async (m) => { if (m === 'get_status') { if (!switched) { switched = true; await bStatus.promise; } return { service: { api_version: '1.0', backend_version: '0.7.1', mode: 'console' }, automation: { paused: false, enabled: true }, backups: { counts: {} }, active_operation: null }; } if (m === 'get_config') return { config: { ...baseWorldData().config, backup_destination: 'm2' }, warnings: [] }; if (m === 'get_games') return { games: [] }; if (m === 'get_storage_info') return baseWorldData().storage; if (m === 'get_gamedb_info') return { available: true, db_version: 'db-B', counts: { games: 1 }, cover_cache: { files: 0 } }; return undefined; };
-  app.byKey('connDefault').props.onPress(); await sleep(10); await app.renderOnce();
-  let t = app.last().text;
-  assert(t.includes('Verbindung wird hergestellt …') &&  !t.includes('test') && !t.includes('Releases'), 'A data cleared after switch');
-  oldDef.resolve({ available: true, db_version: 'db-OLD-LATE', counts: { games: 99 }, cover_cache: { files: 9 } }); await app.flush(30);
-  bStatus.resolve(); await app.flush(60); await app.settle();
-  await app.pressKey('navTab5'); await app.settle();
-  t = app.last().text;
-  assert(!t.includes('db-OLD-LATE') && !t.includes('db-A'), 'late old gdb response ignored');
-  assert(t.includes('0.7.1'), 'B agent version shown');
-  await app.pressKey('navTab3'); await app.settle();
-  assert(!app.last().text.includes('Letzte Portierung'), 'old lastPort cleared');
+  assert(!app.byKey('connDefault') && !app.byKey('connAddr') && !app.byKey('connToken') && !app.byKey('connSave'), 'no connection controls in UI');
+  assert(!app.last().text.includes('LAN-Token'), 'no token help text in settings');
+  const keys = new Set(app.nodes.map(n => n.props.focusKey).filter(Boolean));
+  const dangling = app.nodes.filter(n => ![n.props.nextFocusUp, n.props.nextFocusDown, n.props.nextFocusLeft, n.props.nextFocusRight].every(k => k == null || typeof k === 'function' || keys.has(k)));
+  assert.strictEqual(dangling.length, 0, 'no focus overrides to removed controls');
 });
 
 // ---------- 34 cover placeholder ----------
-test('34 cover placeholder shows initials/platform with token or missing icon, no empty boxes', async () => {
-  const d = baseWorldData();
-  d.games[0].icon_available = true; d.games[0].icon_url = '/v1/icons/PPSA01717';
-  const { app, env } = await makeWorld({ games: d.games });
-  await app.pressKey('navTab1');
-  let imgs = app.nodes.filter((n) => n.type === 'Image');
+test('34 cover placeholder shows initials/platform when icon missing, requests icon when available, no empty boxes', async () => {
+  let d = baseWorldData(); d.games[0].icon_available = true; d.games[0].icon_url = '/v1/icons/PPSA01717';
+  let x = await makeWorld({ games: d.games });
+  await x.app.pressKey('navTab1');
+  let imgs = x.app.nodes.filter((n) => n.type === 'Image');
   assert(imgs.length >= 1 && String(imgs[0].props.source.uri).includes('/v1/icons/PPSA01717'), 'icon requested without token');
-  // token connection via settings
-  env.sandbox.__mockKeyboard.available = true; env.sandbox.__mockKeyboard.open = async () => ({ status: 'done', text: 'abcDEF1234567890xyz' });
-  await app.pressKey('navTab5'); await app.pressKey('connToken'); await app.flush(60); await app.settle();
-  await app.pressKey('navTab1');
-  let t = app.last().text;
-  assert(t.includes('NU') && t.includes('PS5') && !app.nodes.some((n) => n.type === 'Image'), 'placeholder initials shown with token');
-  // missing icon game
+  assert(!x.app.byKey('connToken'), 'token connection UI removed');
+  d = baseWorldData(); d.games[0].icon_available = false; d.games[0].icon_url = '';
+  x = await makeWorld({ games: d.games });
+  await x.app.pressKey('navTab1');
+  const t = x.app.last().text;
+  assert(t.includes('NU') && t.includes('PS5') && !x.app.nodes.some((n) => n.type === 'Image'), 'placeholder initials shown');
   assert(t.includes('No Save Game') === false, 'no-save game hidden');
 });
 
 // ---------- 35-37 settings ----------
-test('35/36/37 settings rows open menus, save once, keep focus, custom steppers, warnings, busy lock', async () => {
+test('35/36/37 settings rows, checkbox destinations, save once, keep focus, custom steppers, warnings, busy lock', async () => {
   const { app, w, env } = await makeWorld();
+  const focus = []; env.sg.manager.focus = k => { focus.push(k); return true; };
   await app.pressKey('navTab5'); await app.flush(30); await app.settle();
   let t = app.last().text;
-  assert(t.includes('Speicherziel✓ USB') && t.includes('Ersatzziel✓ M.2 SSD') && t.includes('nur gespeichert'), 'selected marks + notification label');
+  assert(t.includes('Ersatzziel') && t.includes('M.2 SSD') && t.includes('nur gespeichert'), 'fallback + notification label');
+  assert(app.byKey('dest_usb').text.includes('[x]') && app.byKey('dest_m2').text.includes('[ ]') && app.byKey('dest_local').text.includes('[ ]'), 'checkbox states visible: ' + app.byKey('dest_usb').text);
   // single option menu, back closes only menu
   await app.pressKey('rowLanguage'); await app.settle();
-  assert(app.byKey('opt_lang_de') && !app.byKey('opt_dest_usb'), 'language menu open only');
-  await app.pressKey('rowDest'); await app.settle();
-  assert(app.byKey('opt_dest_usb') && !app.byKey('opt_lang_de'), 'dest menu replaces language menu (single)');
+  assert(app.byKey('opt_lang_de') && !app.byKey('opt_fallback_m2'), 'language menu open only');
   await app.pressKey('rowFallback'); await app.settle();
-  assert(app.byKey('opt_fallback_m2') && !app.byKey('opt_dest_usb'), 'fallback replaces dest');
+  assert(app.byKey('opt_fallback_m2') && !app.byKey('opt_lang_de'), 'fallback menu replaces language menu');
   app.back(); await app.settle();
-  assert(!app.byKey('opt_fallback_m2') && app.last().text.includes('Einstellungen') && app.byKey('rowFallback'), 'back closes only menu');
-  // current value closes without write
+  assert(!app.byKey('opt_fallback_m2') && app.byKey('rowFallback'), 'back closes only menu');
+  // checkbox multi-select: list + primary saved once, both checked, focus comes back
   const before = w.calls.filter((c) => c.method === 'set_config').length;
-  await app.pressKey('rowDest'); await app.settle();
-  await app.pressKey('opt_dest_usb'); await app.settle();
-  assert.strictEqual(w.calls.filter((c) => c.method === 'set_config').length, before, 'current value no write');
-  assert(!app.byKey('opt_dest_usb') && app.byKey('rowDest'), 'menu closed, row focused');
-  // contradictory target opens swap confirm, cancel no write, confirm swaps both
-  await app.pressKey('rowDest'); await app.settle();
-  const m2btn = app.nodes.find((n) => n.props.focusKey === 'opt_dest_m2'); assert(m2btn, 'm2 option'); m2btn.props.onPress(); await app.settle();
-  t = app.last().text;
-  assert(t.includes('Ziele tauschen?') && w.calls.filter((c) => c.method === 'set_config').length === before, 'swap confirmation opens without write');
-  await app.pressKey('confirmCancel'); await app.settle();
-  assert.strictEqual(w.calls.filter((c) => c.method === 'set_config').length, before, 'cancel swap no write');
-  await app.pressKey('rowDest'); await app.settle();
-  app.nodes.find((n) => n.props.focusKey === 'opt_dest_m2').props.onPress(); await app.settle();
-  await app.pressKey('confirmSwap'); await app.flush(40); await app.settle();
-  const swaps = w.calls.filter((c) => c.method === 'set_config');
-  assert.strictEqual(swaps.length, before + 1, 'swap saved once');
-  assert.deepStrictEqual(swaps[swaps.length - 1].params.patch, { backup_destination: 'm2', fallback_destination: 'usb' }, 'both targets swapped');
-  assert(w.config.backup_destination === 'm2' && w.config.fallback_destination === 'usb', 'config swapped');
-  // reset fallback none, then unavailable usb fallback requires warning + explicit confirm
-  await app.pressKey('rowFallback'); await app.settle(); await app.pressKey('opt_fallback_none'); await app.flush(30); await app.settle();
-  await app.pressKey('rowFallback'); await app.settle();
-  assert(!app.byKey('opt_fallback_m2'), 'fallback excludes selected primary');
-  app.nodes.find((n) => n.props.focusKey === 'opt_fallback_usb').props.onPress(); await app.settle();
-  t = app.last().text;
-  assert(t.includes('Ziel nicht verfügbar') && t.includes('nicht verfügbar oder nicht beschreibbar') && app.byKey('confirmCancel').props.autoFocus === true, 'unavailable target warns with cancel default');
-  const cnt = w.calls.filter((c) => c.method === 'set_config').length;
-  await app.pressKey('confirmCancel'); await app.settle();
-  assert.strictEqual(w.calls.filter((c) => c.method === 'set_config').length, cnt, 'cancel does not save');
-  await app.pressKey('rowFallback'); await app.settle();
-  app.nodes.find((n) => n.props.focusKey === 'opt_fallback_usb').props.onPress(); await app.settle();
-  await app.pressKey('confirmDestSave'); await app.flush(30); await app.settle();
-  assert.strictEqual(w.calls.filter((c) => c.method === 'set_config').length, cnt + 1, 'explicit confirm saves unavailable setting');
+  env.sg.manager.focused = { props: { focusKey: 'dest_m2' } };
+  const saved = deferred();
+  w.custom.set_config = async (p) => { await saved.promise; Object.assign(w.config, p.patch); return { config: clone(w.config), warnings: [] }; };
+  app.byKey('dest_m2').props.onPress(); await app.renderOnce();
+  saved.resolve(); await app.flush(50); await app.settle();
+  w.custom.set_config = undefined;
+  let patches = w.calls.filter((c) => c.method === 'set_config').map((c) => c.params.patch);
+  assert.strictEqual(patches.length, before + 1, 'one save per checkbox tap');
+  assert.deepStrictEqual(patches.at(-1).backup_destinations, ['usb', 'm2'], 'multi list persisted');
+  assert.strictEqual(patches.at(-1).backup_destination, 'usb', 'legacy primary kept in sync');
+  assert(app.byKey('dest_m2').text.includes('[x]') && app.byKey('dest_usb').text.includes('[x]'), 'both destinations checked');
+  assert(focus.includes('dest_m2'), 'focus returned to destination: ' + focus.join(','));
+  await app.pressKey('dest_m2'); await app.flush(40); await app.settle();
+  assert.deepStrictEqual(w.calls.filter((c) => c.method === 'set_config').at(-1).params.patch.backup_destinations, ['usb'], 'deselect removes only that target');
+  await app.pressKey('dest_local'); await app.flush(40); await app.settle();
+  assert.deepStrictEqual(w.config.backup_destinations, ['local'], 'local is exclusive');
+  assert(app.byKey('dest_local').text.includes('[x]') && app.byKey('dest_usb').text.includes('[ ]'), 'only local checked');
+  const cntLocal = w.calls.filter((c) => c.method === 'set_config').length;
+  await app.pressKey('dest_local'); await app.settle();
+  assert.strictEqual(w.calls.filter((c) => c.method === 'set_config').length, cntLocal, 'last target cannot be removed');
+  assert(app.last().text.includes('Mindestens ein Speicherziel auswählen.'), 'last-target warning');
+  // unavailable fallback warns with cancel default, explicit confirm saves
+  const d2 = baseWorldData();
+  d2.config.backup_destinations = ['usb']; d2.config.fallback_destination = 'none';
+  d2.storage.destinations.m2 = { ...d2.storage.destinations.m2, available: false, writable: false };
+  const fw = await makeWorld({ config: d2.config, storage: d2.storage });
+  await fw.app.pressKey('navTab5'); await fw.app.flush(30); await fw.app.settle();
+  await fw.app.pressKey('rowFallback'); await fw.app.settle();
+  assert(!fw.app.byKey('opt_fallback_usb'), 'fallback excludes selected target');
+  fw.app.nodes.find((n) => n.props.focusKey === 'opt_fallback_m2').props.onPress(); await fw.app.settle();
+  let ft = fw.app.last().text;
+  assert(ft.includes('Ziel nicht verfügbar') && ft.includes('nicht verfügbar oder nicht beschreibbar') && fw.app.byKey('confirmCancel').props.autoFocus === true, 'unavailable target warns with cancel default');
+  const cnt = fw.w.calls.filter((c) => c.method === 'set_config').length;
+  await fw.app.pressKey('confirmCancel'); await fw.app.settle();
+  assert.strictEqual(fw.w.calls.filter((c) => c.method === 'set_config').length, cnt, 'cancel does not save');
+  await fw.app.pressKey('rowFallback'); await fw.app.settle();
+  fw.app.nodes.find((n) => n.props.focusKey === 'opt_fallback_m2').props.onPress(); await fw.app.settle();
+  await fw.app.pressKey('confirmDestSave'); await fw.app.flush(30); await fw.app.settle();
+  assert.strictEqual(fw.w.calls.filter((c) => c.method === 'set_config').length, cnt + 1, 'explicit confirm saves unavailable setting');
   // numeric presets + custom stepper bounds
   const d = baseWorldData(); d.config.minimum_playtime_minutes = 0; d.config.max_versions = 50;
   const y = await makeWorld({ config: d.config });
@@ -1291,7 +1325,7 @@ test('28/29/50/55 grouping scales, unchanged groups reuse cache, no debug file w
   const d = baseWorldData();
   d.games = Array.from({ length: 300 }, (_, i) => ({ title_id: 'SP' + i, name: 'Synthetic ' + i, platform: 'PS5', installed: i % 2 === 0, has_save: i % 2 === 0, is_game: true, concept_id: 7000 + i, db_region: 'EU', users: [{ user_id: 'u1' }] }))
     .concat(Array.from({ length: 150 }, (_, i) => ({ title_id: 'SS' + i, name: 'Save ' + i, platform: 'PS5', installed: false, has_save: true, is_game: true, concept_id: 7000 + i * 2, db_region: 'US', users: [{ user_id: 'u1' }] })));
-  const y = await makeWorld({ games: d.games, noSettle: true });
+  const y = await makeWorld({ games: d.games, noSettle: true, savesBackedUp: true });
   const t1 = Date.now(); y.app.renderOnce(); await y.app.settle(); const ms2 = Date.now() - t1;
   const reGroups = y.env.sg.buildReRegionGroups(y.w.games);
   assert.strictEqual(reGroups.length, 150, 'Re-Region group count');

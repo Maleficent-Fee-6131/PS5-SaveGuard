@@ -40,6 +40,20 @@ typedef struct {
     char mirror_metadata_path[512];
     char mirror_crc32[16];
     int mirror_verified;
+    char mirror_fallback_from[16];
+    int extra_mirror_count;
+    struct {
+        char destination[16];
+        char mount[64];
+        char path[512];
+        char metadata_path[512];
+        char crc32[16];
+        int verified;
+        char fallback_from[16];
+    } extra_mirrors[4];
+    int mirror_error_count;
+    char mirror_error_destination[4][16];
+    char mirror_error_code[4][16];
 } sg_meta;
 
 void sg_meta_json(sbuf *out, const sg_meta *m);

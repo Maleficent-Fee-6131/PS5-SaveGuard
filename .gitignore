@@ -17,3 +17,6 @@ gui-fixes-v0.5.0/*.exfat
 # Release artifacts / archives (published as GitHub release assets)
 *.zip
 PS5_SaveGuard_GUI_fixed_v0.1.1_for_*.zip
+
+# Wrangler local state for compatibility sync worker
+sync/worker/.wrangler/

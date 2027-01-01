@@ -12,9 +12,10 @@ The port, token and data directory are configured separately. In console mode th
 | `enabled` | Boolean | `true` | `true`/`false` | Enables automatic backups. At `false` sessions are detected further, but no automatic backups are triggered. |
 | `language` | String | `"en"` | `"de"`, `"en"` | Backend language preference. The app separately follows the system language until a user chooses one. Use `message_key` for translated client messages. |
 | `minimum_playtime_minutes` | Integer | `10` | `0`–`1440` | Minimum game time of a session in minutes before automatically secured after the end of the game. `0` = always. The test is performed every second against `session_seconds`. |
-| `backup_destination` | String | `"m2"` | `"m2"`, `"usb"`, `"internal"`, `"local"` | Preferred target for new backups. `m2` = console M.2 (`/mnt/ext*`), `usb` = first writable `/mnt/usbN` (the USB drive must stay plugged in permanently when USB is the backup destination), `internal` = `/data`, `local` = only local repository (no console copy). |
+| `backup_destination` | String | `"m2"` | `"m2"`, `"usb"`, `"internal"`, `"local"` | Legacy/first target for new backups. It is kept in sync with the first entry of `backup_destinations`; a legacy config containing only this field is migrated automatically. `m2` = console M.2 (`/mnt/ext*`), `usb` = first writable `/mnt/usbN` (the USB drive must stay plugged in permanently when USB is the backup destination), `internal` = `/data`, `local` = only local repository (no console copy). |
+| `backup_destinations` | List of strings | `["m2"]` | 1-4 unique entries from `"m2"`, `"usb"`, `"internal"`, `"local"`; `"local"` cannot be combined with others | All targets that receive a new backup (manual and automatic). Backups write to every selected target; a failure on any target marks the job **partial**. `backup_destination` is always set to the first entry. Patching unrelated settings never resets this list. |
 | `fallback_destination` | String | `"usb"` | `"usb"`, `"m2"`, `"internal"`, `"local"`, `"none"` | Fallback destination if `fallback_enabled` is true. `none` = no fallback. |
-| `fallback_enabled` | Boolean | `false` | `true`/`false` | Allows to evade to `fallback_destination` if the preferred target is missing, is full or the disk is removed during writing (error codes E001, E002, E009). |
+| `fallback_enabled` | Boolean | `false` | `true`/`false` | Allows one failed selected target to fall back to `fallback_destination` if it is missing, full or the disk is removed during writing (E001, E002, E009). A fallback target already in `backup_destinations` is not written a second time. |
 | `backup_on_game_exit` | Boolean | `true` | `true`/`false` | Automatic backup when a game is ended and the console then no longer reports any game more than continuously. |
 | `backup_on_game_switch` | Boolean | `true` | `true`/`false` | Automatic backup when switching between two queries directly from Game A to Game B. |
 | `backup_on_crash` | Boolean | `false` | `true`/`false` | Automatic backup if the session was classified as a crash after a connection loss (heuristics, experimental – see KNOWN_ISSUES.md). |
@@ -28,6 +29,7 @@ The port, token and data directory are configured separately. In console mode th
 | `excluded_games` | List of strings | `[]` | Title IDs (`A–Z`, `0–9`, `_`; 1–32 characters), max. 500 entries | Games that are never automatically backed up. Normalization on capital letters, duplicates are removed. Checks against the current title ID and Save Title ID. Manual backups are possible. |
 | `logging` | Boolean | `true` | `true`/`false` | At `false`, only warnings/errors are written to the log file; the RAM buffer for `get_logs` remains complete. |
 | `update_url` | String | `https://api.github.com/repos/Maleficent-Fee-6131/PS5-SaveGuard/releases/latest` | empty or `http(s)://…` without spaces, max. 380 characters | Update source for "About SaveGuard"/Auto update of the GUI. The default is the GitHub latest API of the project; an empty value also uses this GitHub source in the GUI. Expected is a GitHub release object or a release list (`tag_name`, `prerelease`, `draft`, `body`, `assets` with `PS5-SaveGuard.exfat` and optional `SHA256SUMS.txt`) or a simple manifest (`version`, `download_url`, `sha256`, `changelog`, `size`). |
+| `compat_sync_url` | String | `https://saveguard-compat.maleficent-fee6131.workers.dev` | empty or `http(s)://…` without spaces, max. 380 characters | HTTPS endpoint for exchanging explicit Re-Region compatibility reports. Empty disables sync. The default is the SaveGuard compatibility Worker; self-hosters can point it to their own Worker from `sync/worker`. Only confirmed/incompatible reports are uploaded, never “Not tested”, notes, limitations or backup IDs. |
 
 Unknown fields are ignored when loaded from the file and reported as a warning; at `set_config` they are rejected with E008.
 
@@ -42,6 +44,7 @@ Unknown fields are ignored when loaded from the file and reported as a warning; 
   "language": "en",
   "minimum_playtime_minutes": 10,
   "backup_destination": "m2",
+  "backup_destinations": ["m2"],
   "fallback_destination": "usb",
   "fallback_enabled": false,
   "backup_on_game_exit": true,
@@ -66,7 +69,7 @@ Unknown fields are ignored when loaded from the file and reported as a warning; 
   "jsonrpc": "2.0",
   "id": 7,
   "method": "set_config",
-  "params": { "patch": { "backup_destination": "usb", "fallback_enabled": true, "minimum_playtime_minutes": 15 } }
+  "params": { "patch": { "backup_destinations": ["m2", "usb"], "fallback_enabled": true, "minimum_playtime_minutes": 15 } }
 }
 ```
 

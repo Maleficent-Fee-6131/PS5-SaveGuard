@@ -27,10 +27,10 @@ await probe('N02 Kreis aus Eigener Wert zurück zur Option',async()=>{
  const y=await makeWorld(),a=y.app,f=listen(y);await press(a,'navTab5','rowMinPlaytime','opt_rowMinPlaytime_custom');await a.flush(25);f.length=0;a.back();await a.flush(25);return [f.includes('opt_rowMinPlaytime_custom'),f]});
 await probe('N03 Auswahl und Aktionsgruppe schließen sich gegenseitig',async()=>{
  const {app:a}=await makeWorld();await press(a,'navTab5','rowPanelUpdates','rowNotify');return [!btn(a,'updCheck'),{updates:btn(a,'updCheck'),notify:btn(a,'opt_rowNotify_all')}]});
-await probe('N04 Offline-Kaltstart lässt lokale Optionen zu',async()=>{
- const {app:a}=await makeWorld({setup:(_,w)=>{w.offline=true}});await go(a,5);const keys=['rowLanguage','rowReduceMotion','connAddr'];return [keys.every(k=>btn(a,k)),keys.filter(k=>btn(a,k))]});
-await probe('N05 Weniger Bewegung reagiert auf Schreibfehler',async()=>{
- const {app:a}=await makeWorld({fsFail:p=>p.includes('saveguard-motion')});await press(a,'navTab5','rowReduceMotion','opt_rowReduceMotion_true');return [/nicht gespeichert|fehlgeschlagen|nur für diese|nicht dauerhaft/i.test(text(a)),a.byKey('rowReduceMotion').text]});
+await probe('N04 Offline-Kaltstart lässt lokale Optionen zu, entfernte Optionen fehlen',async()=>{
+ const {app:a}=await makeWorld({setup:(_,w)=>{w.offline=true}});await go(a,5);const keys=['rowLanguage','rowPanelUpdates','rowPanelAbout'];return [keys.every(k=>btn(a,k))&&!btn(a,'rowReduceMotion')&&!btn(a,'connAddr'),{present:keys.filter(k=>btn(a,k)),removed:!btn(a,'rowReduceMotion')&&!btn(a,'connAddr')}]});
+await probe('N05 Weniger Bewegung entfernt, Animationen bleiben aktiv',async()=>{
+ const {app:a,env}=await makeWorld();await press(a,'navTab5');const removed=!btn(a,'rowReduceMotion')&&!text(a).includes('Weniger Bewegung');await go(a,2);const f=a.byKey('bk_backup_000003').props.whileFocus;return [removed&&f&&f.y!==0&&!env.files.has('/data/PS5SaveGuard/saveguard-motion.json'),{removed,focus:f}]});
 await probe('N06 Bestätigter Wert stimmt mit Serverantwort überein',async()=>{
  const {app:a,w}=await makeWorld();w.custom.set_config=()=>({config:w.config,warnings:[]});await press(a,'navTab5','rowMinPlaytime','opt_rowMinPlaytime_30');await a.flush(50);return [!a.last().lines.split('\n').includes('Gespeichert'),{row:a.byKey('rowMinPlaytime').text,msg:a.last().lines.split('\n').filter(l=>l.includes('gespeichert')||l.includes('Gespeichert')).slice(-4)}]});
 await probe('N07 Ausgefallene Speicherabfrage zeigt keine positive Bereitschaft',async()=>{
@@ -72,7 +72,7 @@ await probe('N24 Eigener Zahlenwert wird bei Abbruch verworfen',async()=>{
  const {app:a,w}=await makeWorld();await press(a,'navTab5','rowMaxVersions','opt_rowMaxVersions_custom','num_rowMaxVersions_p1');a.back();await a.settle();a.back();await a.settle();return [!calls(w,'set_config').length&&btn(a,'rowMaxVersions'),{value:a.byKey('rowMaxVersions')?.text}]});
 await probe('N25 Parallele Statusabfragen bei 80 Gruppen begrenzt',async()=>{
  const [g,s]=base().games,games=[];for(let i=0;i<80;i++){const f={concept_id:300+i,db_game_key:'n'+i};games.push({...g,...f,title_id:'I'+i},{...s,...f,title_id:'S'+i})}
- const {app:a,w}=await makeWorld({games});const d=deferred();w.custom.check_reregion=()=>d.promise;await go(a,3);const count=calls(w,'check_reregion').length;d.resolve({status:'unknown',transfer_supported:false});await a.flush(40);return [count>0&&count<=4,{openBeforeFirstAnswer:count}]});
+ const {app:a,w}=await makeWorld({games,savesBackedUp:true});const d=deferred();w.custom.check_reregion=()=>d.promise;await go(a,3);const count=calls(w,'check_reregion').length;d.resolve({status:'unknown',transfer_supported:false});await a.flush(40);return [count>0&&count<=4,{openBeforeFirstAnswer:count}]});
 await probe('N26 Kein toter Aufwärtspfeil nach Listenfehler',async()=>{
  const y=await makeWorld();await go(y.app,2);y.w.custom.get_backups=fail;await poll(y);const key=y.app.byKey('bk_backup_000003')?.props.nextFocusUp;return [!key||btn(y.app,key),{key,target:btn(y.app,key)}]});
 await probe('N27 Neue Ereignisse verändern den Schlüssel älterer Zeilen ohne ID nicht',async()=>{
@@ -80,7 +80,7 @@ await probe('N27 Neue Ereignisse verändern den Schlüssel älterer Zeilen ohne 
 await probe('N28 Fokusauftrag nach Übernahme neuer Protokolleinträge',async()=>{
  const y=await makeWorld(),f=listen(y);await go(y.app,4);y.w.logs.unshift({...y.w.logs[0],id:'ev9',message:'new'});await y.env.tick();await y.app.flush(30);f.length=0;await y.app.pressKey('logNew');await y.app.flush(45);return [f.some(x=>x.startsWith('log_')),f]});
 await probe('N29 UI-Sprache im geöffneten Zahlenmenü und Warnungen',async()=>{
- const y=await makeWorld();const {app:a,env}=y;await press(a,'navTab5','rowLanguage','opt_lang_en','rowMinPlaytime','opt_rowMinPlaytime_custom');a.back();await a.settle();a.back();await a.settle();await press(a,'rowPanelAbout','rowPanelUpdates','rowPanelGamedb','rowFallback','rowDest','rowNotify','toggle_logging');return [env.miss.size===0,[...env.miss].slice(0,20)]});
+ const y=await makeWorld();const {app:a,env}=y;await press(a,'navTab5','rowLanguage','opt_lang_en','rowMinPlaytime','opt_rowMinPlaytime_custom');a.back();await a.settle();a.back();await a.settle();await press(a,'rowPanelAbout','rowPanelUpdates','rowPanelGamedb','rowFallback','dest_internal','dest_local','rowNotify','toggle_logging');return [env.miss.size===0,[...env.miss].slice(0,20)]});
 await probe('N30 Ungültige Sicherungs-ID nicht Bestandteil der Restore-Auswahl',async()=>{
  const d=base();d.backups[0].backup_id='invalid';const {app:a}=await makeWorld(d);await press(a,'navTab2','bkRestoreAll');await a.flush(40);return [!text(a).includes('invalid'),{shown:text(a).includes('invalid'),confirm:btn(a,'confirmRestoreAll')}]});
 await probe('N31 Veraltete Sicherungsdaten geben kein falsches OK bei aktiver Liste',async()=>{
@@ -89,20 +89,21 @@ await probe('N32 Erneut aufgerufenes Protokoll verliert keine ungelesenen Ereign
  const y=await makeWorld();await go(y.app,4);y.w.logs.unshift({...y.w.logs[0],id:'ev9',message:'new'});await y.env.tick();await y.app.flush(20);const before=btn(y.app,'logNew');await go(y.app,4);return [before&&btn(y.app,'logNew'),{before,after:btn(y.app,'logNew')}]});
 await probe('N33 Unveränderte Menüauswahl vermeidet Schreibzugriff',async()=>{
  const y=await makeWorld();await press(y.app,'navTab5','rowNotify','opt_rowNotify_errors','rowMinPlaytime','opt_rowMinPlaytime_10','toggle_enabled','opt_toggle_enabled_true');const r=calls(y.w,'set_config');return [r.length===0,r]});
-await probe('N34 Nicht verfügbarer Zieltausch zeigt Hinweis',async()=>{
- const d=base();d.storage.destinations.m2.available=false;d.storage.destinations.m2.writable=false;d.storage.active_destination=null;const {app:a}=await makeWorld(d);await press(a,'navTab5','rowDest','opt_dest_m2');return [/nicht verfügbar|nicht angeschlossen|nicht beschreibbar|nur lesbar/i.test(text(a)),text(a).slice(52,345)]});
-await probe('N35 Neue Übersicht bei fehlender Konfiguration ohne leere Sprungziele',async()=>{
- const {app:a}=await makeWorld({setup:(_,w)=>{w.offline=true}});const jump=btn(a,'ovGoStorage');if(jump)await a.pressKey('ovGoStorage');return [!jump||btn(a,'rowDest'),{jump,available:btn(a,'rowDest')}]});
+await probe('N34 Nicht verfügbares Ersatzziel zeigt Hinweis',async()=>{
+ const d=base();d.config.fallback_destination='none';d.config.backup_destinations=['usb'];d.storage.destinations.m2.available=false;d.storage.destinations.m2.writable=false;const {app:a}=await makeWorld(d);await press(a,'navTab5','rowFallback','opt_fallback_m2');return [/nicht verfügbar|nicht angeschlossen|nicht beschreibbar|nur lesbar/i.test(text(a)),text(a).slice(52,345)]});
+await probe('N35 Neue Übersicht bei fehlender Konfiguration mit gültigem Sprungziel',async()=>{
+ const {app:a}=await makeWorld({setup:(_,w)=>{w.offline=true}});const jump=btn(a,'ovGoStorage');if(jump)await a.pressKey('ovGoStorage');return [!!jump&&btn(a,'rowPanelGamedb'),{jump,panel:btn(a,'rowPanelGamedb'),old:btn(a,'rowDest')}]});
 await probe('N36 Mehrfaches Öffnen der Menüzeilen ohne Doppelbelegung',async()=>{
  const {app:a}=await makeWorld();await go(a,5);const rows=a.buttons().map(x=>x.props.focusKey).filter(k=>k&&/^(toggle_|row)/.test(k));const bad=[];for(let k of rows){await a.pressKey(k);const ks=a.buttons().map(x=>x.props.focusKey).filter(Boolean);if(new Set(ks).size!==ks.length)bad.push(k);a.back();await a.settle()}return [rows.length>12&&!bad.length,{rows:rows.length,bad}]});
 await probe('N37 Nach Wiederbetreten der Re-Region-Ansicht wird die wartende Zeile fertig',async()=>{
  // Simuliert nur hier die Bereinigung eines React-Effekts beim Wechsel der Abhängigkeiten.
- const y=await makeWorld();const {app:a,w,env}=y;const clean=new Map();env.hook.runEffects=(c)=>{const todo=c.pending;c.pending=[];for(const {slot,fn} of todo){if(clean.has(slot))clean.get(slot)();const stop=fn();if(typeof stop==='function')clean.set(slot,stop);else clean.delete(slot)}};
+ const y=await makeWorld({savesBackedUp:true});const {app:a,w,env}=y;const clean=new Map();env.hook.runEffects=(c)=>{const todo=c.pending;c.pending=[];for(const {slot,fn} of todo){if(clean.has(slot))clean.get(slot)();const stop=fn();if(typeof stop==='function')clean.set(slot,stop);else clean.delete(slot)}};
  const d=deferred();w.custom.check_reregion=()=>d.promise;await go(a,3);await go(a,4);await go(a,3);d.resolve({status:'unknown',transfer_supported:false});await a.flush(80);await a.pressKey('reCard_PPSA01717');await poll(y);await a.flush(40);return [!text(a).includes('Wird geprüft'),{waiting:text(a).includes('Wird geprüft'),checks:calls(w,'check_reregion').length}]});
-await probe('N38 Mit weniger Bewegung entfallen Fokusverschiebungen',async()=>{
- const {app:a}=await makeWorld();await press(a,'navTab5','rowReduceMotion','opt_rowReduceMotion_true');await go(a,2);const f=a.byKey('bk_backup_000003').props.whileFocus;return [!f||(!f.x&&!f.y),{focus:f}]});
+await probe('N38 Entfernte Bewegungsoption schreibt keine Datei und lässt Fokusanimationen aktiv',async()=>{
+ const y=await makeWorld(),a=y.app;await go(a,5);const removed=!btn(a,'rowReduceMotion');await press(a,'rowLanguage');a.back();await a.settle();await go(a,2);const f=a.byKey('bk_backup_000003').props.whileFocus;return [removed&&f&&f.y!==0&&![...y.env.files.keys()].some(k=>k.includes('saveguard-motion')),{removed,focus:f}]});
 await probe('N39 Zielwarnung beim Abbrechen zurück auf Ausgangszeile',async()=>{
- const y=await makeWorld(),f=listen(y);const a=y.app;await press(a,'navTab5','rowFallback','opt_fallback_internal');await a.flush(40);await press(a,'rowFallback','opt_fallback_m2');await a.flush(40);y.w.storage.destinations.internal.available=false;await poll(y);await press(a,'rowDest','opt_dest_internal');assert(btn(a,'confirmDestSave'));f.length=0;a.back();await a.settle();await a.flush(40);return [f.includes('rowDest'),f]});
+ const d=base();d.config.fallback_destination='none';d.config.backup_destinations=['usb'];d.storage.destinations.m2.available=false;d.storage.destinations.m2.writable=false;
+ const y=await makeWorld(d),f=listen(y),a=y.app;await press(a,'navTab5','rowFallback');await a.pressKey('opt_fallback_m2');await a.settle();assert(btn(a,'confirmDestSave'));f.length=0;a.back();await a.settle();await a.flush(40);return [f.includes('rowFallback'),f]});
 await probe('N40 Auswahl für eigenen Wert ohne Tastatur bleibt nutzbar',async()=>{
  const {app:a,w}=await makeWorld();await press(a,'navTab5','rowMinPlaytime','opt_rowMinPlaytime_custom','num_rowMinPlaytime_p1','num_rowMinPlaytime_p1','num_rowMinPlaytime_save');const r=calls(w,'set_config');return [r.length===1&&r[0].patch.minimum_playtime_minutes===12,r]});
 await probe('N41 Leere Liste, USB nachträglich angeschlossen',async()=>{

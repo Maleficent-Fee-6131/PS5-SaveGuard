@@ -13,6 +13,8 @@ typedef struct {
     char language[8];
     int minimum_playtime_minutes;
     char backup_destination[16];
+    char backup_destinations[4][16];
+    int backup_destinations_count;
     char fallback_destination[16];
     int fallback_enabled;
     int backup_on_game_exit;
@@ -29,6 +31,7 @@ typedef struct {
     int excluded_count;
     int logging;
     char update_url[400];
+    char compat_sync_url[400];
 } sg_config;
 
 void sg_config_init(void);

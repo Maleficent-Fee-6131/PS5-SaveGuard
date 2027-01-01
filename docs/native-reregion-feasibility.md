@@ -537,7 +537,7 @@ Live results (target files/rows did not exist; console DB was backed up beforeha
 - Stopped the game via PS5Upload, rolled back: row/file/dir removed; DB rows back to 241
   logically identical to baseline; temp test files removed; official 0.7.0 agent restored.
 
-### Increment 6 — product-level re-region from a real backup, DIRT5 result (unconfirmed/incompatible)
+### Increment 6 — product-level re-region from a real backup, DIRT5 result (historical; 0.11 migration resets the legacy local row to untested)
 
 `native_reregion_backup` (`backup_id`, `target_title_id`) runs the complete backend flow from
 an actual SaveGuard backup:
@@ -654,8 +654,9 @@ an actual SaveGuard backup:
   `user_in_game_test`, 2026-12-31). The install response itself remained
   `technically_installed_unconfirmed` / `in_game_confirmed:false` until this separate confirmation.
 - DIRT5 follow-up: even a fresh US save created by the unmodified US game (and no save) failed to
-  start on this console, so DIRT5 is not a usable re-region test target here; its pair remains
-  `incompatible` and its test save was removed.
+  start on this console, so DIRT5 was not a usable re-region test target here; its test save was
+  removed. The legacy local `incompatible` row is reset to untested by the 0.11 migration
+  (`dirt5_legacy_incompatible_reset_0_11`); 0.11 shows the pair as Untested with a warning and no blanket block.
 
 ### Increment 10 — GTA VI save port (in-game confirmed)
 

@@ -50,7 +50,12 @@ def select_removals(
     keep_weekly: bool,
     keep_monthly: bool,
 ) -> list[str]:
-    verified = [b for b in backups if str(b.get("integrity_status")) == "verified" and b.get("backup_id")]
+    # Partial backups (failed intended destination, even with a fallback copy) never
+    # consume retention slots and are never used to displace the last complete backup.
+    verified = [
+        b for b in backups
+        if str(b.get("integrity_status")) == "verified" and b.get("backup_id") and not b.get("mirror_errors")
+    ]
     if not verified:
         return []
     verified.sort(

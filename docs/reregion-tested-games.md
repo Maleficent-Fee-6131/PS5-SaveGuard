@@ -1,6 +1,6 @@
 # Native Re-Region (Beta) — tested games
 
-State: 01.01.2027, PS5 firmware 14.42.
+State: 01.01.2027, PS5 firmware 14.42, release 0.10.0.
 
 The following games were successfully ported on the console with SaveGuard's native Re-Region flow and confirmed by the user in game. These are the only pairs currently documented as successful in-game tests.
 
@@ -10,9 +10,9 @@ The following games were successfully ported on the console with SaveGuard's nat
 | **Need for Speed Unbound** | EU `PPSA01717` | US `PPSA01716` | 5 primary slots | **Confirmed in game:** the EU progress loaded in the US game. Existing US save was replaced with explicit overwrite and a snapshot; 2 `sdimg_sce_bu_*` mirrors were skipped. |
 | **Grand Theft Auto VI** | `PPSA01547` | `PPSA38500` | 4 primary slots | **Confirmed in game:** the ported progress loaded in the target game. The database labels both releases EU; they have different Title IDs. Existing target save was replaced with explicit overwrite and a snapshot. |
 
-## Not a successful Re-Region
+## Untested / former blanket block removed
 
-- **DIRT5** — EU `PPSA01551` → US `PPSA01552`: the ported save did not work on the tested console. Even a fresh US save created by the unmodified US game failed to start there. The pair is stored as `incompatible` and blocked by the native compatibility gate.
+- **DIRT5** — EU `PPSA01551` → US `PPSA01552`: shown as **Ungetestet** (yellow) and still technically available with a warning. The former local `incompatible` row is removed once by the 0.11 migration (`dirt5_legacy_incompatible_reset_0_11`); there is no blanket block and no confirmed success claim. The earlier observation that a ported save did not start on one test console remains historical context only. An explicit future user report is still stored normally.
 
 ## Technical transfer without in-game confirmation
 
@@ -25,6 +25,8 @@ After a port, SaveGuard remembers the open question in `saveguard-last-port.json
 Closing a question with Circle leaves it for a later start and advances to the next unanswered port. Older questions survive another port. Each answer applies to the displayed transfer only. Rollback remains limited to the last transfer with its original snapshot. A missing snapshot does not prevent answering.
 
 If SaveGuard reports a local write failure, choose **Retry** before closing the app. This retries only local storage. A compatibility report may already have reached the agent. Closing the app before the retry succeeds can leave the question pending or lose newly created local data.
+
+Confirmed and failed reports are also synchronized with the community compatibility service when the app is online. Only the two Title IDs, platform, status and tested date/version/edition/DLC are uploaded; local notes, limitations and backup IDs are not. Results from other consoles are merged into the local `compat.sqlite`. An offline report remains pending locally and is uploaded on a later start. “Not tested in game” is never uploaded. See [sync/README.md](../sync/README.md).
 
 ## Important notes
 

@@ -3,11 +3,13 @@
 #define SG_GAMEDB_H
 
 #include "sg_common.h"
+#include "sg_json.h"
 
 #define SG_GAMEDB_DIR "/data/PS5SaveGuard/gamedb"
 #define SG_GAMEDB_PATH SG_GAMEDB_DIR "/games.db"
 #define SG_GAMEDB_ALT_PATH SG_GAMEDB_DIR "/saveguard_gamedb.sqlite"
 #define SG_GAMEDB_COMPAT_PATH SG_GAMEDB_DIR "/compat.sqlite"
+#define SG_GAMEDB_UPDATE_PATH SG_GAMEDB_DIR "/games.db.new"
 #define SG_GAMEDB_COVERS_DIR "/data/PS5SaveGuard/covers"
 
 typedef struct {
@@ -32,6 +34,7 @@ typedef struct {
 void sg_gamedb_init(void);
 /* Close and reopen the database (after replacing the file on disk). */
 int sg_gamedb_reload(void);
+int sg_gamedb_install_update_file(const char *new_path, sbuf *out, char *errdet, size_t errcap);
 int sg_gamedb_available(void);
 
 /* RPC JSON builders (return 0 on success, -1 when the database is unavailable). */
@@ -51,6 +54,8 @@ int sg_gamedb_set_compat(const char *source_title_id, const char *target_title_i
                          const char *limitations, const char *source, const char *tested_at,
                          int user_confirmed, const char *notes, sbuf *out);
 int sg_gamedb_compat_list_json(const char *title_id, sbuf *out);
+int sg_gamedb_compat_sync_export_json(sbuf *out);
+int sg_gamedb_compat_sync_apply_json(long long revision, const jval *accepted, const jval *entries, sbuf *out);
 
 /* Cover lookup: reads /data/PS5SaveGuard/covers/<title>.jpg|png first, then the DB blob
  * (better-quality cover for that title, then a canonical game cover, then the placeholder).

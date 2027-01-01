@@ -1,16 +1,24 @@
 # PS5 SaveGuard
 
 > [!IMPORTANT]
-> **Highlights in 0.9.1**
-> - **Automatic save backups** — SaveGuard runs on the console, detects changed saves and backs them up automatically to your **M.2 SSD** or **USB drive** when you close a game or switch games. You can also back up, restore and protect saves manually from the GUI.
-> - **Native Re-Region (Beta)** — the new **Re-Region** tab finds installed PS5 games that have saves under a different Title ID and can port supported saves natively on the console, with progress display, safety snapshots, rollback and explicit in-game confirmation.
+> **Highlights in 0.10.0**
+> - **Automatic save backups** - SaveGuard runs on the console, detects changed saves and backs them up automatically to your **M.2 SSD** or **USB drive** when you close a game or switch games. You can also back up, restore and protect saves manually from the GUI.
+> - **Native Re-Region (Beta)** - the **Re-Region** tab finds installed PS5 games that have saves under a different Title ID and can port supported saves natively on the console, with progress display, safety snapshots, rollback and explicit in-game confirmation.
 > - **Also new:** save deletion with safety snapshots, an offline game database with regional variants and covers, search and filters, safer restore/delete previews, a redesigned Settings screen and improved controller navigation.
+> - **Community compatibility sync:** explicit Re-Region results can be synchronized between consoles when online. Pending reports stay local during outages and are uploaded on a later start.
+> - **Multiple backup targets:** pick one or more destinations with checkboxes; partial failures are shown honestly and fallback copies are never duplicated.
+> - **Better settings and storage details:** database, updates and about are at the top; every available target shows real total/free/used/percentage values.
+> - **Game database updates in-app:** download, validate and atomically replace the offline database without restarting; the previous database is kept on failure.
+> - **Controller and GUI fixes:** compact search with **Suchen** / **Suche beenden** and Circle-close, deterministic focus in Games/Re-Region, **L2/R2**-only category switching, Overview row/column navigation, visible information-only storage cards, and automatic backup loading with a clear localized wait message.
+> - **Silent batch backups:** batch backups from **Alle sichern** no longer show repeated system toasts; single, automatic and restore-safety backups still show their toasts.
+> - **Re-Region safety gate:** Re-Region requires a complete verified backup of all saves first, offers **Alle sichern** directly, and unlocks automatically after the backup.
+> - **Clearer Re-Region states:** green **Unterstützt**, yellow **Ungetestet** (still technically available with a warning), red **Nicht unterstützt**, and a separate database-unavailable state.
 
 ## Automatic save backups to M.2 or USB
 
 **Keep your game progress through a factory reset.** SaveGuard automatically copies changed saves to your **M.2 expansion SSD** (default) or a **USB drive**. I tested this myself by resetting my PS5 to factory settings. All the data on my M.2 SSD stayed intact.
 
-1. **Choose a drive.** In **Settings**, select M.2 or USB as the backup destination. **If you choose USB, the USB stick must stay plugged in permanently** – SaveGuard can only back up to a drive that is connected. The M.2 SSD stays installed inside the console.
+1. **Choose one or more drives.** In **Settings**, tick M.2, USB, internal storage or the local repository. All ticked targets receive the backup. **If you choose USB, the USB stick must stay plugged in permanently** – SaveGuard can only back up to a drive that is connected. The M.2 SSD stays installed inside the console. Local storage is exclusive; a config with one destination is migrated automatically.
 2. **Play for at least 10 minutes.** By default, SaveGuard backs up changed saves when you **close the game or switch to another game**. The 10 minutes are a minimum session length, not a repeating timer.
 3. **Adjust the minimum.** Open **Settings → Minimum playtime**. Set it to **0 minutes** to include short sessions, or choose a longer minimum. You can also back up manually at any time.
 
@@ -82,9 +90,8 @@ Open the **Re-Region** tab to see installed PS5 games with saves under a differe
 - A safety snapshot is created before writing, and a last port can be rolled back from the Re-Region tab.
 - Progress is shown by stage, percentage and save slot during the transfer.
 - A port finishes as **technically installed, not confirmed**. Open the game and confirm compatibility manually only after checking that it works.
-- After a port, SaveGuard keeps the feedback question open across app restarts. Earlier unanswered questions are preserved when another port completes. A local write failure is shown with a retry action instead of a false success message. Unsaved local data is not overwritten or rolled back.
 - After a port, SaveGuard keeps the feedback question open across app restarts. On the next start it asks whether the port worked in game. **Confirmed in game** and **Did not work** are written as explicit user reports to the local compatibility database; **Not tested in game** closes the question without writing a compatibility claim.
-- Incompatible or unconfirmed pairs are marked as such and are not offered as safe. PS4 native Re-Region is not supported.
+- **Unterstützt** (green) means a user confirmed the pair in game; **Ungetestet** (yellow) means there is no test result yet and the transfer is still technically available with a warning; **Nicht unterstützt** (red) is shown only for an explicit incompatible/unsupported result. A missing game database is shown separately as **Datenbank nicht verfügbar**, never as unsupported. PS4 native Re-Region is not supported.
 
 ### Tested in game (Beta)
 
@@ -96,15 +103,15 @@ The following games were successfully ported with native Re-Region on PS5 firmwa
 | **Need for Speed Unbound** | EU `PPSA01717` → US `PPSA01716` | EU progress loaded in the US game (5 primary slots; existing US save replaced with snapshot). |
 | **Grand Theft Auto VI** | `PPSA01547` → `PPSA38500` | Ported progress loaded in the target game (4 primary slots; both releases labelled EU, different Title IDs). |
 
-**DIRT5** (EU `PPSA01551` → US `PPSA01552`) did **not** work in testing and is stored as incompatible and blocked. **Sackboy: A Big Adventure** (EU `PPSA01288` → US `PPSA01289`) passed the native transfer and rollback test but was not confirmed in game, so it is not counted as a confirmed pair.
+**DIRT5** (EU `PPSA01551` → US `PPSA01552`) is **untested** again: the former local blanket block is removed once by the 0.10 compatibility migration, so the pair appears as yellow **Ungetestet** and remains technically available with a warning. There is no confirmed success claim for it. **Sackboy: A Big Adventure** (EU `PPSA01288` → US `PPSA01289`) passed the native transfer and rollback test but was not confirmed in game, so it is not counted as a confirmed pair.
 
 Compatibility is specific to the tested title IDs, game versions and setup. See [tested games](docs/reregion-tested-games.md), [native re-region feasibility](docs/native-reregion-feasibility.md), [Re-Region research](docs/re-region-research.md) and [game database](docs/gamedb.md) for details and limitations.
 
 ## Game database and user reports
 
-SaveGuard ships with an offline game database: `gamedb/saveguard_gamedb.sqlite` contains 19,373 canonical games and 72,327 regional releases with regional matching, metadata and cover fallbacks. It is read-only and works without internet. Sources, schema and generation are documented in [docs/gamedb.md](docs/gamedb.md).
+SaveGuard ships with an offline game database: `gamedb/saveguard_gamedb.sqlite` contains 19,373 canonical games and 72,327 regional releases with regional matching, metadata and cover fallbacks. It is read-only and works without internet. The Settings database panel can check `gamedb_manifest.json`, download a newer database, verify it and replace the read-only file atomically while keeping the previous file as `games.db.bak`; user reports in `compat.sqlite` are never overwritten. A missing database is downloaded automatically when online. The panel shows the active database version, creation date and counts, and errors preserve the old database. Sources, schema and generation are documented in [docs/gamedb.md](docs/gamedb.md).
 
-Compatibility reports are kept separately in the console's local `compat.sqlite`, so database updates never overwrite them. The compatibility database grows with explicit user reports from in-game tests. SaveGuard never adds a compatibility claim automatically: a pair stays unknown until a user reports success or failure after testing. Choosing "Not tested in game" resolves the prompt without changing the database. Reports currently stay on that console and are not uploaded automatically.
+Compatibility reports are kept separately in the console's local `compat.sqlite`, so database updates never overwrite them. The compatibility database grows with explicit user reports from in-game tests. SaveGuard never adds a compatibility claim automatically: a pair stays unknown until a user reports success or failure after testing. Choosing "Not tested in game" resolves the prompt without changing the database. When SaveGuard has internet access, explicit confirmed/incompatible reports are synchronized through the compatibility service and results from other consoles are merged into the local `compat.sqlite`. Only minimal report fields (Title IDs, platform, status, tested date/version/edition/DLC) leave the console; notes, limitations and backup IDs are never uploaded. Local pending reports are kept during outages and uploaded later; remote results never overwrite an unsynced local report. “Not tested in game” is never uploaded. See [sync/README.md](sync/README.md) for the protocol and Worker deployment.
 
 ## Delete saves safely
 
@@ -135,8 +142,8 @@ Download [the latest installer](https://github.com/Maleficent-Fee-6131/PS5-SaveG
 | Understand the components | [Architecture](ARCHITECTURE.md) · [Console agent](payload/README.md) |
 | Build or test locally | [Build instructions](BUILD.md) · [Tests](tests/) · [Developer handover](HANDOVER.md) |
 | Connect a client | [JSON-RPC reference](API.md) · [GUI integration](GUI_INTEGRATION.md) |
-| Game database and regional matching | [Game database](docs/gamedb.md) · [Re-region research](docs/re-region-research.md) · [Native re-region feasibility](docs/native-reregion-feasibility.md) |
-| 0.9.1 changes and test reports | [Changelog](CHANGELOG.md) · [GUI audit](docs/gui-audit-report.md) · [Functional tests](docs/gui-functional-test.md) · [Destructive tests](docs/gui-destructive-test.md) · [Follow-up checks](docs/gui-zwischenstand.md) |
+| Game database, regional matching and sync | [Game database](docs/gamedb.md) · [Compatibility sync](sync/README.md) · [Re-region research](docs/re-region-research.md) · [Native re-region feasibility](docs/native-reregion-feasibility.md) |
+| 0.10.0 release and reports | [Changelog](CHANGELOG.md) · [GUI audit](docs/gui-audit-report.md) · [Functional tests](docs/gui-functional-test.md) · [Destructive tests](docs/gui-destructive-test.md) · [Follow-up checks](docs/gui-zwischenstand.md) |
 
 ### Try the interface without a console
 

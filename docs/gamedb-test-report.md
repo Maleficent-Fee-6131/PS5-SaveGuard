@@ -103,5 +103,5 @@ was installed to `/data/PS5SaveGuard/gamedb/games.db` via PS5Upload. Checks:
 - Cover art for the full catalogue: only 55 seed covers + placeholder; no external cover
   downloader or cover pack was added (rights review required).
 - Automatic database update download on console: generator/manifest/package pieces exist;
-  `reload_gamedb` supports replacing the file, but no online DB update UI/flow was implemented.
+  `reload_gamedb` supports replacing the file; the online download/validation/atomic-swap UI flow was added in 0.10.0 (see docs/gamedb.md).
 - No commit/push or GitHub release was made; all changes are in the working tree for review.

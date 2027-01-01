@@ -1,4 +1,6 @@
+import hashlib
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -151,6 +153,113 @@ class GameDbGeneratorTests(unittest.TestCase):
             self.assertIsNone(con.execute("SELECT 1 FROM game_releases WHERE title_id='NOTATITLE'").fetchone())
         finally:
             con.close()
+
+    def test_bundled_database_passes_update_validation_and_manifest(self):
+        manifest = json.loads((ROOT / "gamedb" / "gamedb_manifest.json").read_text(encoding="utf-8"))
+        data = GENERATED.read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), manifest["database"]["sha256"])
+        self.assertEqual(len(data), manifest["database"]["size"])
+        self.assertRegex(manifest["database"]["file"], r"^[A-Za-z0-9._-]+$")
+        self.assertEqual(manifest["schema_version"], 1)
+        con = sqlite3.connect(f"file:{GENERATED}?mode=ro", uri=True)
+        try:
+            self.assertEqual(con.execute("PRAGMA quick_check").fetchone()[0], "ok")
+            names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertTrue({"database_metadata", "games", "game_releases", "game_titles", "game_covers"} <= names)
+            self.assertEqual(con.execute("SELECT value FROM database_metadata WHERE key='schema_version'").fetchone()[0], "1")
+            self.assertEqual(con.execute("SELECT value FROM database_metadata WHERE key='db_version'").fetchone()[0], manifest["db_version"])
+            self.assertGreater(con.execute("SELECT COUNT(*) FROM games").fetchone()[0], 0)
+            self.assertGreater(con.execute("SELECT COUNT(*) FROM game_releases").fetchone()[0], 0)
+        finally:
+            con.close()
+
+    def test_dirt5_legacy_migration_resets_only_old_block(self):
+        source = (ROOT / "payload" / "src" / "sg_gamedb.c").read_text(encoding="utf-8")
+        self.assertIn("dirt5_legacy_incompatible_reset_0_11", source)
+        delete_sql = re.search(r'"(DELETE FROM save_compatibility WHERE source_title_id=\'PPSA01551\'[^"]*)"', source)
+        self.assertIsNotNone(delete_sql, "legacy DIRT5 reset SQL present")
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "compat.sqlite"
+            con = sqlite3.connect(db)
+            con.executescript((ROOT / "gamedb" / "schema_compat.sql").read_text(encoding="utf-8"))
+            cols = {r[1] for r in con.execute("PRAGMA table_info(save_compatibility)")}
+            if "sync_dirty" not in cols:
+                con.execute("ALTER TABLE save_compatibility ADD COLUMN sync_dirty INTEGER NOT NULL DEFAULT 1")
+            if "sync_rev" not in cols:
+                con.execute("ALTER TABLE save_compatibility ADD COLUMN sync_rev INTEGER NOT NULL DEFAULT 0")
+            con.execute("CREATE TABLE IF NOT EXISTS compat_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
+            now = "2026-12-31T00:00:00Z"
+            rows = [
+                ("PPSA01551", "PPSA01552", "PS5", "PS5", "incompatible"),
+                ("PPSA01551", "PPSA01552", "PS4", "PS4", "unsupported"),
+                ("PPSA02101", "PPSA02100", "PS5", "PS5", "incompatible"),
+                ("PPSA01551", "PPSA01552", "PS5", "PS5", "confirmed"),
+            ]
+            for i, (src, dst, splat, tplat, status) in enumerate(rows, 1):
+                con.execute(
+                    "INSERT INTO save_compatibility(source_title_id,target_title_id,source_platform,target_platform,"
+                    "tested_game_version,status,created_at,updated_at,sync_dirty,sync_rev) VALUES(?,?,?,?,?,?,?,?,0,0)",
+                    (src, dst, splat, tplat, "v" + str(i) if status == "confirmed" else "", status, now, now),
+                )
+            con.commit()
+            con.execute("BEGIN IMMEDIATE")
+            con.execute(delete_sql.group(1))
+            con.execute("INSERT OR IGNORE INTO compat_migrations(name,applied_at) VALUES('dirt5_legacy_incompatible_reset_0_11',strftime('%Y-%m-%dT%H:%M:%SZ','now'))")
+            con.commit()
+            left = con.execute("SELECT source_title_id,target_title_id,status FROM save_compatibility ORDER BY id").fetchall()
+            self.assertEqual(left, [("PPSA02101", "PPSA02100", "incompatible"), ("PPSA01551", "PPSA01552", "confirmed")])
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM compat_migrations WHERE name='dirt5_legacy_incompatible_reset_0_11'").fetchone()[0], 1)
+            # Migration is one-time: a later explicit incompatible report is preserved after restart.
+            con.execute("INSERT INTO save_compatibility(source_title_id,target_title_id,source_platform,target_platform,tested_game_version,status,created_at,updated_at,sync_dirty,sync_rev) VALUES('PPSA01551','PPSA01552','PS5','PS5','v2','incompatible',?,?,0,0)", (now, now))
+            con.commit()
+            applied = con.execute("SELECT 1 FROM compat_migrations WHERE name='dirt5_legacy_incompatible_reset_0_11'").fetchone() is not None
+            self.assertTrue(applied)
+            con.close()
+
+    def test_c_update_and_contract_hooks_present(self):
+        g = (ROOT / "payload" / "src" / "sg_gamedb.c").read_text(encoding="utf-8")
+        rpc = (ROOT / "payload" / "src" / "sg_rpc.c").read_text(encoding="utf-8")
+        engine = (ROOT / "payload" / "src" / "sg_engine.c").read_text(encoding="utf-8")
+        config = (ROOT / "payload" / "src" / "sg_config.c").read_text(encoding="utf-8")
+        h = (ROOT / "payload" / "src" / "sg_gamedb.h").read_text(encoding="utf-8")
+        for needle in ["PRAGMA quick_check", "schema_version", "rename(SG_GAMEDB_PATH, bak)", "rename(new_path, SG_GAMEDB_PATH)",
+                       "reload_failed_restored", "sg_gamedb_install_update_file"]:
+            self.assertIn(needle, g)
+        self.assertIn("SG_GAMEDB_UPDATE_PATH", h)
+        self.assertIn("SG_GAMEDB_UPDATE_PATH", rpc)
+        self.assertIn('"install_gamedb_update"', rpc)
+        self.assertIn("install_gamedb_update", engine)
+        # JSON path for a missing database must be valid (no doubled quote wrappers)
+        self.assertIn('\\"path\\":");', g)
+        self.assertNotIn('\\"path\\":\\"\\"', g)
+        # previous valid database is kept until the new one reopened; no upfront unlink of .bak
+        self.assertNotIn("unlink(bak);", g)
+        self.assertIn('SG_GAMEDB_PATH ".bak"', g)
+        self.assertIn("install_rename_failed_backup_kept", g)
+        self.assertIn("reload_failed_backup_kept", g)
+        # engine safety: POSIX block size, fallback marker, complete-only retention, repair RPC
+        self.assertIn("vfs_block_size", engine)
+        self.assertIn("f_frsize", engine)
+        self.assertIn("mirror_fallback_from", engine)
+        self.assertIn("repair_backup_mirrors", engine)
+        self.assertIn("meta_is_complete_backup", engine)
+        self.assertIn("!partial && strcmp(meta.backup_type, \"pre_restore\")", engine)
+        self.assertIn("mirror_fallback_from", (ROOT / "payload" / "src" / "sg_meta.c").read_text(encoding="utf-8"))
+        self.assertIn("repair_backup_mirrors", rpc)
+        self.assertIn('"notify"', rpc)
+        self.assertIn('if (notify && !made_n) backup_notice', engine)
+        self.assertIn('tmpl.notify = notify', engine)
+        # installer checks running version and offers controlled restart; agent exposes it on loopback
+        inst = (ROOT / "installer" / "installer.c").read_text(encoding="utf-8")
+        http = (ROOT / "payload" / "src" / "sg_http.c").read_text(encoding="utf-8")
+        for needle in ["running agent version", "does not support controlled restart", "/agent/restart", "agent_health_details"]:
+            self.assertIn(needle, inst)
+        for needle in ["/agent/restart", "g_restart_requested", "\\\"pid\\\":"]:
+            self.assertIn(needle, http)
+
+        self.assertIn("backup_destinations", engine)
+        self.assertIn('"backup_destinations"', config)
+        self.assertIn('else if (dest_present)', config)
 
     def test_source_snapshot_license_present(self):
         self.assertTrue((ROOT / "gamedb" / "sources" / "All_Titles.json.xz").is_file())

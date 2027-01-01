@@ -44,13 +44,50 @@ class ConfigTests(unittest.TestCase):
             list(on_disk.keys()),
             [
                 "config_version", "enabled", "language", "minimum_playtime_minutes",
-                "backup_destination", "fallback_destination", "fallback_enabled",
+                "backup_destination", "backup_destinations", "fallback_destination", "fallback_enabled",
                 "backup_on_game_exit", "backup_on_game_switch", "backup_on_crash",
                 "only_changed_saves", "max_versions", "keep_weekly_backup",
                 "keep_monthly_backup", "compression", "verify_integrity",
                 "notifications", "excluded_games", "logging", "update_url",
+                "compat_sync_url",
             ],
         )
+
+    def test_backup_destinations_migration_and_validation(self):
+        # Legacy file with only backup_destination gets a one-element list.
+        self.path.write_text(json.dumps({"backup_destination": "usb"}), encoding="utf-8")
+        mgr = ConfigManager(self.path, self.fake_log)
+        cfg = mgr.load()
+        self.assertEqual(cfg["backup_destination"], "usb")
+        self.assertEqual(cfg["backup_destinations"], ["usb"])
+        # Multi-select list persists in order; primary is always the first entry.
+        cfg = mgr.apply(patch={"backup_destinations": ["usb", "m2", "usb"]})
+        self.assertEqual(cfg["backup_destinations"], ["usb", "m2"])
+        self.assertEqual(cfg["backup_destination"], "usb")
+        on_disk = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(on_disk["backup_destinations"], ["usb", "m2"])
+        # A legacy single-target patch still migrates the list.
+        cfg = mgr.apply(patch={"fallback_enabled": True})
+        self.assertEqual(cfg["backup_destinations"], ["usb", "m2"])  # unrelated patch keeps the list
+        cfg = mgr.apply(patch={"backup_destination": "internal"})
+        self.assertEqual(cfg["backup_destination"], "internal")
+        self.assertEqual(cfg["backup_destinations"], ["internal"])
+        # Explicit destination in the same patch is normalized to the list's first entry.
+        cfg = mgr.apply(patch={"backup_destination": "m2", "backup_destinations": ["usb", "m2"]})
+        self.assertEqual(cfg["backup_destination"], "usb")
+        self.assertEqual(cfg["backup_destinations"], ["usb", "m2"])
+        # Invalid combinations are rejected without writing.
+        before = self.path.read_text(encoding="utf-8")
+        for bad in ([], ["local", "usb"], ["floppy"], ["m2"] * 5, "usb"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(SaveGuardError) as ctx:
+                    mgr.apply(patch={"backup_destinations": bad})
+                self.assertEqual(ctx.exception.code, "E008")
+                self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        # Local is exclusive on valid input too.
+        cfg = mgr.apply(patch={"backup_destinations": ["local", "local"]})
+        self.assertEqual(cfg["backup_destinations"], ["local"])
+        self.assertEqual(cfg["backup_destination"], "local")
 
     def test_unknown_and_invalid_file_settings_do_not_crash(self):
         self.path.write_text(json.dumps({

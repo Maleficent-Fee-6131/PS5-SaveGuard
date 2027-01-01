@@ -1,0 +1,8 @@
+name = "saveguard-compat"
+main = "worker.js"
+compatibility_date = "2026-12-31"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "saveguard-compat"
+database_id = "782b2973-5d38-4eb0-b6ae-6adbb0c61069"

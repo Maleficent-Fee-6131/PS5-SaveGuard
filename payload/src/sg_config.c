@@ -14,7 +14,7 @@
 
 #define CFG_PATH SG_DATA_DIR "/config.json"
 #define CFG_MAX_BYTES (128 * 1024)
-#define CFG_KEYS 20
+#define CFG_KEYS 22
 
 typedef struct {
     char field[40];
@@ -33,11 +33,11 @@ static int g_stamp_valid;
 
 static const char *KEY_LIST[CFG_KEYS] = {
     "config_version", "enabled", "language", "minimum_playtime_minutes",
-    "backup_destination", "fallback_destination", "fallback_enabled",
+    "backup_destination", "backup_destinations", "fallback_destination", "fallback_enabled",
     "backup_on_game_exit", "backup_on_game_switch", "backup_on_crash",
     "only_changed_saves", "max_versions", "keep_weekly_backup",
     "keep_monthly_backup", "compression", "verify_integrity",
-    "notifications", "excluded_games", "logging", "update_url",
+    "notifications", "excluded_games", "logging", "update_url", "compat_sync_url",
 };
 
 static void set_defaults(sg_config *c) {
@@ -47,6 +47,8 @@ static void set_defaults(sg_config *c) {
     snprintf(c->language, sizeof c->language, "en");
     c->minimum_playtime_minutes = 10;
     snprintf(c->backup_destination, sizeof c->backup_destination, "m2");
+    c->backup_destinations_count = 1;
+    snprintf(c->backup_destinations[0], sizeof c->backup_destinations[0], "m2");
     snprintf(c->fallback_destination, sizeof c->fallback_destination, "usb");
     c->fallback_enabled = 0;
     c->backup_on_game_exit = 1;
@@ -62,6 +64,7 @@ static void set_defaults(sg_config *c) {
     c->excluded_count = 0;
     c->logging = 1;
     snprintf(c->update_url, sizeof c->update_url, "https://api.github.com/repos/Maleficent-Fee-6131/PS5-SaveGuard/releases/latest");
+    snprintf(c->compat_sync_url, sizeof c->compat_sync_url, "https://saveguard-compat.maleficent-fee6131.workers.dev");
 }
 
 static int is_known_key(const char *k) {
@@ -162,6 +165,32 @@ static int apply_field(sg_config *c, const char *key, const jval *v, cfg_issue *
         snprintf(c->backup_destination, sizeof c->backup_destination, "%s", s);
         return 1;
     }
+    if (strcmp(key, "backup_destinations") == 0) {
+        if (!v || v->t != JV_ARR || v->u.arr.n < 1 || v->u.arr.n > 4) {
+            issue_set(is, key, "invalid_list", "backup_destinations must contain 1 to 4 destinations");
+            return 0;
+        }
+        char list[4][16]; int count = 0, local_seen = 0;
+        for (size_t i = 0; i < v->u.arr.n; i++) {
+            const char *s = sg_jstr(v->u.arr.items[i]);
+            if (!s || !is_one_of(s, "m2", "usb", "internal", "local", NULL)) {
+                issue_set(is, key, "not_allowed", "destinations must be m2, usb, internal or local");
+                return 0;
+            }
+            if (strcmp(s, "local") == 0) local_seen++;
+            int dup = 0;
+            for (int j = 0; j < count; j++) if (strcmp(list[j], s) == 0) dup = 1;
+            if (!dup && count < 4) snprintf(list[count++], sizeof list[0], "%s", s);
+        }
+        if (local_seen && count > 1) {
+            issue_set(is, key, "invalid_combination", "local storage cannot be combined with other destinations");
+            return 0;
+        }
+        c->backup_destinations_count = count;
+        for (int i = 0; i < count; i++) snprintf(c->backup_destinations[i], sizeof c->backup_destinations[i], "%s", list[i]);
+        snprintf(c->backup_destination, sizeof c->backup_destination, "%s", list[0]);
+        return 1;
+    }
     if (strcmp(key, "fallback_destination") == 0) {
         const char *s = sg_jstr(v);
         if (!s || !is_one_of(s, "usb", "m2", "internal", "local", "none")) {
@@ -180,7 +209,7 @@ static int apply_field(sg_config *c, const char *key, const jval *v, cfg_issue *
         snprintf(c->notifications, sizeof c->notifications, "%s", s);
         return 1;
     }
-    if (strcmp(key, "update_url") == 0) {
+    if (strcmp(key, "update_url") == 0 || strcmp(key, "compat_sync_url") == 0) {
         const char *s = sg_jstr(v);
         if (!s) {
             issue_set(is, key, "not_a_string", "must be a string");
@@ -200,7 +229,8 @@ static int apply_field(sg_config *c, const char *key, const jval *v, cfg_issue *
                 return 0;
             }
         }
-        snprintf(c->update_url, sizeof c->update_url, "%s", s);
+        if (strcmp(key, "update_url") == 0) snprintf(c->update_url, sizeof c->update_url, "%s", s);
+        else snprintf(c->compat_sync_url, sizeof c->compat_sync_url, "%s", s);
         return 1;
     }
     if (strcmp(key, "excluded_games") == 0) {
@@ -247,6 +277,7 @@ static void copy_field(sg_config *dst, const sg_config *src, const char *key) {
     else if (strcmp(key, "language") == 0) memcpy(dst->language, src->language, sizeof dst->language);
     else if (strcmp(key, "minimum_playtime_minutes") == 0) dst->minimum_playtime_minutes = src->minimum_playtime_minutes;
     else if (strcmp(key, "backup_destination") == 0) memcpy(dst->backup_destination, src->backup_destination, sizeof dst->backup_destination);
+    else if (strcmp(key, "backup_destinations") == 0) { dst->backup_destinations_count = src->backup_destinations_count; memcpy(dst->backup_destinations, src->backup_destinations, sizeof dst->backup_destinations); }
     else if (strcmp(key, "fallback_destination") == 0) memcpy(dst->fallback_destination, src->fallback_destination, sizeof dst->fallback_destination);
     else if (strcmp(key, "fallback_enabled") == 0) dst->fallback_enabled = src->fallback_enabled;
     else if (strcmp(key, "backup_on_game_exit") == 0) dst->backup_on_game_exit = src->backup_on_game_exit;
@@ -263,6 +294,8 @@ static void copy_field(sg_config *dst, const sg_config *src, const char *key) {
         dst->excluded_count = src->excluded_count;
         memcpy(dst->excluded_games, src->excluded_games, sizeof dst->excluded_games);
     } else if (strcmp(key, "logging") == 0) dst->logging = src->logging;
+    else if (strcmp(key, "update_url") == 0) memcpy(dst->update_url, src->update_url, sizeof dst->update_url);
+    else if (strcmp(key, "compat_sync_url") == 0) memcpy(dst->compat_sync_url, src->compat_sync_url, sizeof dst->compat_sync_url);
     else if (strcmp(key, "config_version") == 0) dst->config_version = src->config_version;
 }
 
@@ -273,6 +306,9 @@ void sg_config_json(const sg_config *c, sbuf *out) {
     sbuf_puts(out, "  \"language\": "); sbuf_append_json_string(out, c->language); sbuf_puts(out, ",\n");
     sbuf_printf(out, "  \"minimum_playtime_minutes\": %d,\n", c->minimum_playtime_minutes);
     sbuf_puts(out, "  \"backup_destination\": "); sbuf_append_json_string(out, c->backup_destination); sbuf_puts(out, ",\n");
+    sbuf_puts(out, "  \"backup_destinations\": [");
+    for (int i = 0; i < c->backup_destinations_count; i++) { if (i) sbuf_puts(out, ", "); sbuf_append_json_string(out, c->backup_destinations[i]); }
+    sbuf_puts(out, "],\n");
     sbuf_puts(out, "  \"fallback_destination\": "); sbuf_append_json_string(out, c->fallback_destination); sbuf_puts(out, ",\n");
     sbuf_printf(out, "  \"fallback_enabled\": %s,\n", c->fallback_enabled ? "true" : "false");
     sbuf_printf(out, "  \"backup_on_game_exit\": %s,\n", c->backup_on_game_exit ? "true" : "false");
@@ -292,7 +328,8 @@ void sg_config_json(const sg_config *c, sbuf *out) {
     }
     sbuf_puts(out, "],\n");
     sbuf_printf(out, "  \"logging\": %s,\n", c->logging ? "true" : "false");
-    sbuf_puts(out, "  \"update_url\": "); sbuf_append_json_string(out, c->update_url); sbuf_puts(out, "\n");
+    sbuf_puts(out, "  \"update_url\": "); sbuf_append_json_string(out, c->update_url); sbuf_puts(out, ",\n");
+    sbuf_puts(out, "  \"compat_sync_url\": "); sbuf_append_json_string(out, c->compat_sync_url); sbuf_puts(out, "\n");
     sbuf_puts(out, "}\n");
 }
 
@@ -374,9 +411,11 @@ static int load_document(const char *text, sg_config *candidate, const sg_config
         sg_json_free(doc);
         return -1;
     }
+    int list_present = 0;
     for (size_t i = 0; i < doc->u.obj.n; i++) {
         const char *key = doc->u.obj.keys[i];
         const jval *v = doc->u.obj.vals[i];
+        if (strcmp(key, "backup_destinations") == 0) list_present = 1;
         if (!is_known_key(key)) {
             if (add_warnings) {
                 cfg_issue is;
@@ -389,6 +428,12 @@ static int load_document(const char *text, sg_config *candidate, const sg_config
         if (apply_field(candidate, key, v, &is)) continue;
         if (base) copy_field(candidate, base, key);
         if (add_warnings) warn_add_locked(&is);
+    }
+    if (list_present && candidate->backup_destinations_count > 0)
+        snprintf(candidate->backup_destination, sizeof candidate->backup_destination, "%s", candidate->backup_destinations[0]);
+    else {
+        candidate->backup_destinations_count = 1;
+        snprintf(candidate->backup_destinations[0], sizeof candidate->backup_destinations[0], "%s", candidate->backup_destination);
     }
     sg_json_free(doc);
     return 0;
@@ -534,7 +579,11 @@ int sg_config_apply(const jval *source, int full, sbuf *errors_json) {
     sg_config cand;
     if (full) set_defaults(&cand);
     else cand = g_cfg;
-    int issues = 0;
+    int issues = 0, list_present = 0, dest_present = 0;
+    for (size_t i = 0; i < source->u.obj.n; i++) {
+        if (strcmp(source->u.obj.keys[i], "backup_destinations") == 0) list_present = 1;
+        if (strcmp(source->u.obj.keys[i], "backup_destination") == 0) dest_present = 1;
+    }
     sbuf errs;
     sbuf_init(&errs);
     sbuf_putc(&errs, '[');
@@ -565,6 +614,12 @@ int sg_config_apply(const jval *source, int full, sbuf *errors_json) {
         return -1;
     }
     sbuf_free(&errs);
+    if (list_present && cand.backup_destinations_count > 0)
+        snprintf(cand.backup_destination, sizeof cand.backup_destination, "%s", cand.backup_destinations[0]);
+    else if (dest_present) {
+        cand.backup_destinations_count = 1;
+        snprintf(cand.backup_destinations[0], sizeof cand.backup_destinations[0], "%s", cand.backup_destination);
+    }
     if (write_config_file(&cand) != 0) {
         pthread_mutex_unlock(&g_lock);
         return -2;

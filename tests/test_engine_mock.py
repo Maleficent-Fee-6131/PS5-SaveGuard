@@ -391,6 +391,22 @@ class EngineMockTests(unittest.TestCase):
         # target save still exists under its save title
         self.assertTrue(any(s["title_id"] == "PPSA91003" for s in self.adapter.list_saves()))
 
+    def test_restore_with_partial_safety_mirror_proceeds_with_verified_local_copy(self):
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2", "fallback_enabled": False})
+        result(self.R("mock.set_scenario", {"usb_attached": False}))
+        before = set(m["backup_id"] for m in self.svc.store.all())
+        op = wait_op(self.svc, result(self.R("restore_backup", {"backup_id": "backup_000012"}))["operation_id"])
+        self.assertEqual(op["state"], "completed")
+        new_ids = set(m["backup_id"] for m in self.svc.store.all()) - before
+        self.assertEqual(len(new_ids), 1)
+        safety = self.svc.store.get(next(iter(new_ids)))
+        self.assertEqual(safety["backup_type"], "pre_restore")
+        self.assertTrue(safety["mirror_errors"])
+        self.assertEqual(safety["integrity_status"], "verified")
+        logs = result(self.R("get_logs", {"event": "restore_safety_backup_partial"}))["logs"]
+        self.assertTrue(logs)
+        self.assertEqual(logs[0]["details"]["safety_backup_id"], safety["backup_id"])
+
     def test_restore_refuses_wrong_profile(self):
         before = len(self.svc.store.all())
         r = self.R("restore_backup", {"backup_id": "backup_000016", "user_id": "user_00000002"})
@@ -437,6 +453,215 @@ class EngineMockTests(unittest.TestCase):
         logs = result(self.R("get_logs", {"event": "restore_failed"}))["logs"]
         self.assertEqual(logs[0]["details"]["error_code"], "E005")
 
+    def test_multi_destination_manual_and_automatic_backups(self):
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2", "fallback_enabled": False})
+        op = self.backup_and_wait("PPSA91001")
+        self.assertEqual(op["state"], "completed")
+        self.assertFalse(op["result"]["partial"])
+        made = op["result"]["backups"][0]
+        self.assertFalse(made["partial"])
+        self.assertEqual(made["failed_targets"], [])
+        item = self.svc.store.get(made["backup_id"])
+        self.assertEqual(item["destination"], "m2")
+        self.assertEqual(item["mirror"]["destination"], "m2")
+        self.assertEqual([m["destination"] for m in item["extra_mirrors"]], ["usb"])
+        self.assertTrue(item["extra_mirrors"][0]["verified"])
+        self.assertTrue(self.adapter.mock_file(item["mirror"]["path"]))
+        self.assertTrue(self.adapter.mock_file(item["extra_mirrors"][0]["path"]))
+        meta_on_usb = json.loads(self.adapter.mock_file(item["extra_mirrors"][0]["metadata_path"]).decode("utf-8"))
+        self.assertEqual(meta_on_usb["backup_id"], item["backup_id"])
+        self.assertEqual(len(meta_on_usb["extra_mirrors"]), 1)
+        # automatic backup uses the same multi-target list
+        session = {"title_id": "PPSA91004", "name": "Harbor Lights", "reason": "exit", "session_seconds": 900, "session_minutes": 15}
+        auto = wait_op(self.svc, self.svc.engine.start_auto_backup(session)["operation_id"])
+        self.assertEqual(auto["state"], "completed")
+        self.assertFalse(auto["result"]["partial"])
+        auto_item = self.svc.store.get(auto["result"]["backup_ids"][0])
+        self.assertEqual(auto_item["backup_type"], "automatic")
+        self.assertEqual([auto_item["mirror"]["destination"]] + [m["destination"] for m in auto_item["extra_mirrors"]], ["m2", "usb"])
+        ver = wait_op(self.svc, result(self.R("verify_backup", {"backup_id": auto_item["backup_id"]}))["operation_id"])
+        self.assertEqual(ver["state"], "completed")
+        self.assertTrue(ver["result"]["mirror_ok"])
+        self.assertEqual({m["destination"] for m in ver["result"]["mirrors"]}, {"m2", "usb"})
+
+    def test_multi_destination_partial_failure_and_fallback_no_duplicates(self):
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2", "fallback_enabled": False})
+        result(self.R("mock.set_scenario", {"m2_attached": False}))
+        op = self.backup_and_wait("PPSA91001")
+        self.assertEqual(op["state"], "completed")
+        self.assertTrue(op["result"]["partial"])
+        made = op["result"]["backups"][0]
+        self.assertTrue(made["partial"])
+        self.assertEqual(made["failed_targets"], [{"destination": "m2", "error_code": "E001"}])
+        item = self.svc.store.get(made["backup_id"])
+        self.assertEqual(item["destination"], "usb")
+        self.assertEqual(item["mirror"]["destination"], "usb")
+        self.assertEqual(item["extra_mirrors"], [])
+        self.assertEqual(item["mirror_errors"], [{"destination": "m2", "error_code": "E001"}])
+        self.assertIsNone(self.adapter.mock_file(f"/mnt/ext1/PS5SaveGuard/PPSA91001/user_00000001/{made['backup_id']}.zip"))
+        self.assertTrue(self.adapter.mock_file(item["mirror"]["path"]))
+        # fallback selected as a target is not written a second time
+        self.set_config({"fallback_enabled": True, "fallback_destination": "usb"})
+        op2 = self.backup_and_wait("PPSA91004")
+        self.assertEqual(op2["state"], "completed")
+        self.assertTrue(op2["result"]["partial"])  # m2 still unavailable, no additional fallback copy
+        item2 = self.svc.store.get(op2["result"]["backup_ids"][0])
+        dests = [item2["mirror"]["destination"]] + [m["destination"] for m in item2["extra_mirrors"]]
+        self.assertEqual(dests, ["usb"])
+        self.assertEqual(item2["mirror_errors"], [{"destination": "m2", "error_code": "E001"}])
+        # fallback destination not selected is written at most once even with two failed targets
+        self.set_config({"backup_destinations": ["m2", "usb"], "fallback_enabled": True, "fallback_destination": "internal"})
+        result(self.R("mock.set_scenario", {"usb_attached": False}))
+        op3 = self.backup_and_wait("PPSA91005")
+        self.assertEqual(op3["state"], "completed")
+        self.assertTrue(op3["result"]["partial"])
+        item3 = self.svc.store.get(op3["result"]["backup_ids"][0])
+        dests3 = [item3["mirror"]["destination"]] + [m["destination"] for m in item3["extra_mirrors"]]
+        self.assertEqual(dests3, ["internal"])
+        self.assertEqual(item3["mirror"]["fallback_from"], "m2")
+        self.assertEqual(len(item3["extra_mirrors"]), 0)
+        # both intended targets failed even though the fallback copy was created
+        self.assertEqual({e["destination"] for e in item3["mirror_errors"]}, {"m2", "usb"})
+        made3 = op3["result"]["backups"][0]
+        self.assertTrue(made3["partial"])
+        self.assertEqual({e["destination"] for e in made3["failed_targets"]}, {"m2", "usb"})
+
+    def test_partial_backup_never_replaces_or_counts_as_complete_for_retention(self):
+        base = {"backup_destinations": ["m2"], "backup_destination": "m2", "fallback_enabled": False,
+                "max_versions": 1, "keep_weekly_backup": False, "keep_monthly_backup": False}
+        self.set_config(base)
+        complete = self.backup_and_wait("PPSA91001")
+        complete_id = complete["result"]["backup_ids"][0]
+        self.assertFalse(complete["result"]["partial"])
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2"})
+        result(self.R("mock.set_scenario", {"usb_attached": False}))
+        partial = self.backup_and_wait("PPSA91001")
+        partial_id = partial["result"]["backup_ids"][0]
+        self.assertTrue(partial["result"]["partial"])
+        # the partial copy must not prune the complete backup and must be persisted as partial
+        self.assertIsNotNone(self.svc.store.get(complete_id))
+        self.assertIn(partial_id, [b["backup_id"] for b in self.svc.store.all()])
+        self.assertTrue(self.svc.store.get(partial_id)["mirror_errors"])
+        # verifying the partial backup must not trigger retention either
+        ver = wait_op(self.svc, result(self.R("verify_backup", {"backup_id": partial_id}))["operation_id"])
+        self.assertEqual(ver["state"], "completed")
+        self.assertIsNotNone(self.svc.store.get(complete_id))
+        # a newer complete backup prunes the old complete one, but partial backups are never
+        # used as a replacement or silently deleted by retention
+        result(self.R("mock.set_scenario", {"usb_attached": True}))
+        self.set_config({"backup_destinations": ["m2"], "backup_destination": "m2"})
+        newer = self.backup_and_wait("PPSA91001")
+        newer_id = newer["result"]["backup_ids"][0]
+        self.assertFalse(newer["result"]["partial"])
+        self.assertIsNone(self.svc.store.get(complete_id))
+        self.assertIsNotNone(self.svc.store.get(newer_id))
+        self.assertIsNotNone(self.svc.store.get(partial_id))
+
+    def test_storage_statistics_include_every_physical_mirror_once(self):
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2", "fallback_enabled": False})
+        op = self.backup_and_wait("PPSA91001")
+        made = op["result"]["backups"][0]
+        item = self.svc.store.get(made["backup_id"])
+        info = self.svc.engine.get_storage_info()
+        by = info["backups_by_destination"]
+        self.assertGreaterEqual(by["m2"]["count"], 1)
+        self.assertGreaterEqual(by["usb"]["count"], 1)
+        self.assertGreaterEqual(by["m2"]["bytes"], int(item["size_bytes"]))
+        self.assertGreaterEqual(by["usb"]["bytes"], int(item["size_bytes"]))
+        self.assertEqual(info["local"]["backups_count"], len(self.svc.store.all()))
+        self.assertEqual(info["selected_destinations"], ["m2", "usb"])
+        self.assertIn("m2", info["active_destinations"])
+        status = self.svc.get_status()["automation"]
+        self.assertEqual(status["backup_destinations"], ["m2", "usb"])
+        self.assertIn("m2", status["active_destinations"])
+
+    def test_missing_mirror_on_present_drive_is_distinct_and_repairable(self):
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2", "fallback_enabled": False})
+        op = self.backup_and_wait("PPSA91001")
+        bid = op["result"]["backup_ids"][0]
+        item = self.svc.store.get(bid)
+        extra = item["extra_mirrors"][0]
+        self.adapter.mock_remove_file(extra["path"])
+        ver = wait_op(self.svc, result(self.R("verify_backup", {"backup_id": bid}))["operation_id"])
+        self.assertEqual(ver["state"], "completed")
+        self.assertEqual(ver["result"]["mirror_status"], "missing")
+        self.assertIs(ver["result"]["mirror_ok"], False)
+        self.assertTrue(ver["result"]["repair_available"])
+        self.assertIn({"destination": "usb", "status": "missing"}, ver["result"]["mirrors"])
+        self.assertFalse(self.svc.store.get(bid)["extra_mirrors"][0]["verified"])
+        rep = result(self.R("repair_backup_mirrors", {"backup_id": bid}))
+        self.assertTrue(rep["ok"])
+        self.assertEqual(rep["repaired"], ["usb"])
+        self.assertTrue(self.adapter.mock_file(extra["path"]))
+        self.assertTrue(self.svc.store.get(bid)["extra_mirrors"][0]["verified"])
+        again = wait_op(self.svc, result(self.R("verify_backup", {"backup_id": bid}))["operation_id"])
+        self.assertEqual(again["result"]["mirror_status"], "verified")
+        self.assertFalse(again["result"]["repair_available"])
+        # unplugged drive stays "unavailable" and repair reports E001 without inventing a copy
+        result(self.R("mock.set_scenario", {"usb_attached": False}))
+        off = wait_op(self.svc, result(self.R("verify_backup", {"backup_id": bid}))["operation_id"])
+        self.assertEqual(off["state"], "completed")
+        self.assertEqual(off["result"]["mirror_status"], "unavailable")
+        self.assertIsNone(off["result"]["mirror_ok"])
+        badrep = result(self.R("repair_backup_mirrors", {"backup_id": bid}))
+        self.assertFalse(badrep["ok"])
+        self.assertEqual(badrep["failed"], [{"destination": "usb", "error_code": "E001"}])
+
+    def test_multi_destination_all_targets_unavailable_fails_without_commit(self):
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2", "fallback_enabled": False})
+        result(self.R("mock.set_scenario", {"m2_attached": False, "usb_attached": False}))
+        before = self.svc.store.count()
+        op = self.backup_and_wait("PPSA91001")
+        self.assertEqual(op["state"], "failed")
+        self.assertEqual(op["error_code"], "E001")
+        self.assertEqual(self.svc.store.count(), before)
+        self.assertEqual(self.svc.engine.get_storage_info()["local"]["backups_count"], before)
+
+    def test_multi_destination_delete_retention_and_verify_extra_mirror(self):
+        self.set_config({"backup_destinations": ["m2", "usb"], "backup_destination": "m2", "fallback_enabled": False,
+                         "max_versions": 1, "keep_weekly_backup": False, "keep_monthly_backup": False})
+        op1 = self.backup_and_wait("PPSA91001")
+        first = self.svc.store.get(op1["result"]["backup_ids"][0])
+        extra = first["extra_mirrors"][0]
+        # corrupt the extra mirror -> verify must inspect every mirror and fail
+        self.adapter.mock_put_file(extra["path"], b"broken")
+        ver = wait_op(self.svc, result(self.R("verify_backup", {"backup_id": first["backup_id"]}))["operation_id"])
+        self.assertEqual(ver["state"], "failed")
+        self.assertEqual(ver["error"]["message_key"], "mirror_checksum_mismatch")
+        self.assertEqual(self.svc.store.get(first["backup_id"])["extra_mirrors"][0]["verified"], False)
+        # restore the copy for deletion checks
+        payload = self.svc.store.payload_path(first["backup_id"]).read_bytes()
+        self.adapter.mock_put_file(extra["path"], payload)
+        info = result(self.R("create_backup", {"title_id": "PPSA91004"}))
+        second = wait_op(self.svc, info["operation_id"])
+        self.assertEqual(second["state"], "completed")
+        # creating a second backup for another game must not prune PPSA91001; make a newer one for the same game
+        self.start_session_activity("PPSA91001", 700)
+        op2 = wait_op(self.svc, self.svc.engine.start_auto_backup(
+            {"title_id": "PPSA91001", "name": "Nebula Racer", "reason": "exit", "session_seconds": 700, "session_minutes": 12}
+        )["operation_id"])
+        self.assertEqual(op2["state"], "completed")
+        self.assertIsNone(self.svc.store.get(first["backup_id"]), "older multi-target backup pruned")
+        self.assertIsNone(self.adapter.mock_file(first["mirror"]["path"]), "primary mirror pruned")
+        self.assertIsNone(self.adapter.mock_file(extra["path"]), "extra mirror pruned")
+        self.assertIsNone(self.adapter.mock_file(extra["metadata_path"]), "extra mirror metadata pruned")
+        # deleting the newest backup removes all mirrors including extras
+        newest = self.svc.store.get(op2["result"]["backup_ids"][0])
+        del_res = result(self.R("delete_backup", {"backup_id": newest["backup_id"]}))
+        self.assertTrue(del_res["deleted"])
+        self.assertIsNone(self.adapter.mock_file(newest["mirror"]["path"]))
+        self.assertIsNone(self.adapter.mock_file(newest["extra_mirrors"][0]["path"]))
+
+    def test_manual_backup_notify_flag_validation_and_batch_silence(self):
+        op = self.backup_and_wait("PPSA91001", notify=False)
+        self.assertEqual(op["state"], "completed")
+        self.assertIs(op.get("notification_requested"), False)
+        default = self.backup_and_wait("PPSA91004")
+        self.assertEqual(default["state"], "completed")
+        self.assertTrue(default.get("notification_requested", True))
+        bad = self.R("create_backup", {"title_id": "PPSA91001", "notify": "no"})
+        self.assertEqual(error_code(bad), -32602)
+
     # -- destinations / fallback ------------------------------------------
 
     def test_fallback_to_usb_when_m2_missing(self):
@@ -447,6 +672,9 @@ class EngineMockTests(unittest.TestCase):
         item = self.svc.store.get(op["result"]["backup_ids"][0])
         self.assertEqual(item["destination"], "usb")
         self.assertEqual(item["mirror"]["mount"], "/mnt/usb0")
+        self.assertEqual(item["mirror"]["fallback_from"], "m2")
+        self.assertTrue(item["mirror_errors"])
+        self.assertTrue(op["result"]["partial"])
         self.assertTrue(self.adapter.mock_file(item["mirror"]["path"]))
         logs = result(self.R("get_logs", {"event": "destination_fallback"}))["logs"]
         self.assertTrue(logs)
@@ -459,6 +687,9 @@ class EngineMockTests(unittest.TestCase):
         self.assertEqual(op["state"], "completed")
         item = self.svc.store.get(op["result"]["backup_ids"][0])
         self.assertEqual(item["destination"], "usb")
+        self.assertEqual(item["mirror"]["fallback_from"], "m2")
+        self.assertEqual(item["mirror_errors"], [{"destination": "m2", "error_code": "E002"}])
+        self.assertTrue(op["result"]["partial"])
         self.assertTrue(self.adapter.mock_file(item["mirror"]["path"]))
         self.assertEqual(self.adapter.mock_file("/mnt/ext1/PS5SaveGuard/PPSA91001/user_00000001/" + item["backup_id"] + ".zip"), None)
 

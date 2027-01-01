@@ -42,11 +42,33 @@ void sg_meta_json(sbuf *out, const sg_meta *m) {
         sbuf_puts(out, ", \"path\": "); sbuf_append_json_string(out, m->mirror_path);
         sbuf_puts(out, ", \"metadata_path\": "); sbuf_append_json_string(out, m->mirror_metadata_path);
         sbuf_puts(out, ", \"crc32\": "); sbuf_append_json_string(out, m->mirror_crc32);
-        sbuf_printf(out, ", \"verified\": %s}", m->mirror_verified ? "true" : "false");
+        sbuf_printf(out, ", \"verified\": %s", m->mirror_verified ? "true" : "false");
+        if (m->mirror_fallback_from[0]) { sbuf_puts(out, ", \"fallback_from\": "); sbuf_append_json_string(out, m->mirror_fallback_from); }
+        sbuf_putc(out, '}');
     } else {
         sbuf_puts(out, "null");
     }
     sbuf_puts(out, ",\n");
+    sbuf_puts(out, "  \"extra_mirrors\": [");
+    for (int i = 0; i < m->extra_mirror_count && i < 4; i++) {
+        if (i) sbuf_puts(out, ", ");
+        sbuf_puts(out, "{\"destination\": "); sbuf_append_json_string(out, m->extra_mirrors[i].destination);
+        sbuf_puts(out, ", \"mount\": "); sbuf_append_json_string(out, m->extra_mirrors[i].mount);
+        sbuf_puts(out, ", \"path\": "); sbuf_append_json_string(out, m->extra_mirrors[i].path);
+        sbuf_puts(out, ", \"metadata_path\": "); sbuf_append_json_string(out, m->extra_mirrors[i].metadata_path);
+        sbuf_puts(out, ", \"crc32\": "); sbuf_append_json_string(out, m->extra_mirrors[i].crc32);
+        sbuf_printf(out, ", \"verified\": %s", m->extra_mirrors[i].verified ? "true" : "false");
+        if (m->extra_mirrors[i].fallback_from[0]) { sbuf_puts(out, ", \"fallback_from\": "); sbuf_append_json_string(out, m->extra_mirrors[i].fallback_from); }
+        sbuf_putc(out, '}');
+    }
+    sbuf_puts(out, "],\n");
+    sbuf_puts(out, "  \"mirror_errors\": [");
+    for (int i = 0; i < m->mirror_error_count && i < 4; i++) {
+        if (i) sbuf_puts(out, ", ");
+        sbuf_puts(out, "{\"destination\": "); sbuf_append_json_string(out, m->mirror_error_destination[i]);
+        sbuf_puts(out, ", \"error_code\": "); sbuf_append_json_string(out, m->mirror_error_code[i]); sbuf_putc(out, '}');
+    }
+    sbuf_puts(out, "],\n");
     sbuf_puts(out, "  \"last_verified_at\": ");
     if (m->last_verified_at[0]) sbuf_append_json_string(out, m->last_verified_at);
     else sbuf_puts(out, "null");
@@ -107,6 +129,32 @@ int sg_meta_from_json(const jval *obj, sg_meta *m) {
         mget_str(mir, "metadata_path", m->mirror_metadata_path, sizeof m->mirror_metadata_path);
         mget_str(mir, "crc32", m->mirror_crc32, sizeof m->mirror_crc32);
         m->mirror_verified = sg_jbool(sg_jget(mir, "verified"), 0);
+        mget_str(mir, "fallback_from", m->mirror_fallback_from, sizeof m->mirror_fallback_from);
+    }
+    const jval *xmir = sg_jget(obj, "extra_mirrors");
+    if (xmir && xmir->t == JV_ARR) {
+        for (size_t i = 0; i < sg_jlen(xmir) && m->extra_mirror_count < 4; i++) {
+            const jval *x = sg_jat(xmir, i);
+            if (!x || x->t != JV_OBJ) continue;
+            int k = m->extra_mirror_count++;
+            mget_str(x, "destination", m->extra_mirrors[k].destination, sizeof m->extra_mirrors[k].destination);
+            mget_str(x, "mount", m->extra_mirrors[k].mount, sizeof m->extra_mirrors[k].mount);
+            mget_str(x, "path", m->extra_mirrors[k].path, sizeof m->extra_mirrors[k].path);
+            mget_str(x, "metadata_path", m->extra_mirrors[k].metadata_path, sizeof m->extra_mirrors[k].metadata_path);
+            mget_str(x, "crc32", m->extra_mirrors[k].crc32, sizeof m->extra_mirrors[k].crc32);
+            m->extra_mirrors[k].verified = sg_jbool(sg_jget(x, "verified"), 0);
+            mget_str(x, "fallback_from", m->extra_mirrors[k].fallback_from, sizeof m->extra_mirrors[k].fallback_from);
+        }
+    }
+    const jval *merr = sg_jget(obj, "mirror_errors");
+    if (merr && merr->t == JV_ARR) {
+        for (size_t i = 0; i < sg_jlen(merr) && m->mirror_error_count < 4; i++) {
+            const jval *x = sg_jat(merr, i);
+            if (!x || x->t != JV_OBJ) continue;
+            int k = m->mirror_error_count++;
+            mget_str(x, "destination", m->mirror_error_destination[k], sizeof m->mirror_error_destination[k]);
+            mget_str(x, "error_code", m->mirror_error_code[k], sizeof m->mirror_error_code[k]);
+        }
     }
     return m->backup_id[0] ? 0 : -1;
 }

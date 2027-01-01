@@ -43,6 +43,12 @@ int main(void) {
     char small[4] = "zzz";
     CHECK(json_str_key("{\"a\":\"abcdef\"}", "a", small, sizeof small) && strcmp(small, "abc") == 0);
 
+    // 4) /health version and pid parsing used by the installer runtime check
+    const char *health = "{\"ok\":true,\"service\":\"PS5 SaveGuard\",\"version\":\"0.10.0\",\"api_version\":\"1.0\",\"mode\":\"console\",\"pid\":4242,\"time\":\"2027-01-01T00:00:00Z\"}";
+    CHECK(json_str_key(health, "version", out, sizeof out) && strcmp(out, "0.10.0") == 0);
+    CHECK(json_ull_key(health, "pid", &n) && n == 4242ULL);
+    CHECK(!json_str_key("{\"ok\":true}", "version", out, sizeof out));
+
     if (failures) {
         printf("%d installer parse test(s) failed\n", failures);
         return 1;

@@ -40,6 +40,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "language": "en",
     "minimum_playtime_minutes": 10,
     "backup_destination": "m2",
+    "backup_destinations": ["m2"],
     "fallback_destination": "usb",
     "fallback_enabled": False,
     "backup_on_game_exit": True,
@@ -55,6 +56,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "excluded_games": [],
     "logging": True,
     "update_url": "https://api.github.com/repos/Maleficent-Fee-6131/PS5-SaveGuard/releases/latest",
+    "compat_sync_url": "https://saveguard-compat.maleficent-fee6131.workers.dev",
 }
 
 CONFIG_KEYS = tuple(DEFAULT_CONFIG.keys())
@@ -104,6 +106,19 @@ def validate_field(key: str, value: Any) -> tuple[Any, dict[str, str] | None]:
             return value, _issue(key, "not_allowed", f"must be one of {', '.join(DESTINATIONS)}")
         return value, None
 
+    if key == "backup_destinations":
+        if not isinstance(value, list) or not 1 <= len(value) <= 4:
+            return value, _issue(key, "invalid_list", "must contain 1 to 4 destinations")
+        out: list[str] = []
+        for item in value:
+            if not isinstance(item, str) or item not in DESTINATIONS:
+                return value, _issue(key, "not_allowed", f"destinations must be one of {', '.join(DESTINATIONS)}")
+            if item not in out:
+                out.append(item)
+        if "local" in out and len(out) > 1:
+            return value, _issue(key, "invalid_combination", "local storage cannot be combined with other destinations")
+        return out, None
+
     if key == "fallback_destination":
         if not isinstance(value, str) or value not in FALLBACK_DESTINATIONS:
             return value, _issue(key, "not_allowed", f"must be one of {', '.join(FALLBACK_DESTINATIONS)}")
@@ -114,7 +129,7 @@ def validate_field(key: str, value: Any) -> tuple[Any, dict[str, str] | None]:
             return value, _issue(key, "not_allowed", f"must be one of {', '.join(NOTIFICATION_MODES)}")
         return value, None
 
-    if key == "update_url":
+    if key in ("update_url", "compat_sync_url"):
         if not isinstance(value, str):
             return value, _issue(key, "not_a_string", "must be a string")
         if len(value) > 380:
@@ -267,6 +282,10 @@ class ConfigManager:
                     result[key] = 1
                 else:
                     result[key] = copy.deepcopy(default)
+        if "backup_destinations" in doc:
+            result["backup_destination"] = result["backup_destinations"][0]
+        else:
+            result["backup_destinations"] = [result["backup_destination"]]
         return result, warnings
 
     def _emit_warnings(self, event: str) -> None:
@@ -324,6 +343,11 @@ class ConfigManager:
                     issues.append(issue)
                 else:
                     candidate[key] = norm
+            if not issues:
+                if "backup_destinations" in source:
+                    candidate["backup_destination"] = candidate["backup_destinations"][0]
+                elif "backup_destination" in source:
+                    candidate["backup_destinations"] = [candidate["backup_destination"]]
             if issues:
                 raise SaveGuardError(
                     "E008",

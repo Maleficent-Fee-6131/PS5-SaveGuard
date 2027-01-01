@@ -383,16 +383,35 @@ class BackupEngine:
         usable.sort(key=lambda v: str(v.get("path")))
         return usable[0]
 
+    @staticmethod
+    def _selected_destinations(cfg: dict[str, Any]) -> list[str]:
+        raw = cfg.get("backup_destinations")
+        if not isinstance(raw, list) or not raw:
+            raw = [cfg.get("backup_destination") or "m2"]
+        out: list[str] = []
+        for item in raw:
+            dest = str(item)
+            if dest not in DEST_LABELS or dest in out:
+                continue
+            out.append(dest)
+        if not out:
+            out = [str(cfg.get("backup_destination") or "m2")]
+        if "local" in out:
+            return ["local"]
+        return out
+
     def _resolve_destination(self, cfg: dict[str, Any]) -> dict[str, Any]:
-        preferred = str(cfg.get("backup_destination") or "m2")
-        if preferred == "local":
+        destinations = self._selected_destinations(cfg)
+        preferred = destinations[0]
+        if "local" in destinations:
             return {"destination": "local", "volume": None, "fallback_from": None}
         volumes = self.adapter.list_volumes()
-        vol = self._pick_volume(volumes, preferred)
-        if vol is not None:
-            return {"destination": preferred, "volume": vol, "fallback_from": None}
+        for dest in destinations:
+            vol = self._pick_volume(volumes, dest)
+            if vol is not None:
+                return {"destination": dest, "volume": vol, "fallback_from": None}
         fallback = str(cfg.get("fallback_destination") or "none")
-        if cfg.get("fallback_enabled") and fallback not in ("none", preferred):
+        if cfg.get("fallback_enabled") and fallback not in ("none", "local") and fallback not in destinations:
             fb_vol = self._pick_volume(volumes, fallback)
             if fb_vol is not None:
                 return {"destination": fallback, "volume": fb_vol, "fallback_from": preferred}
@@ -400,7 +419,7 @@ class BackupEngine:
             "E001",
             "Storage destination unavailable",
             message_key="destination_unavailable",
-            details={"destination": preferred, "label": DEST_LABELS.get(preferred, preferred)},
+            details={"destination": preferred, "label": DEST_LABELS.get(preferred, preferred), "destinations": destinations},
         )
 
     def get_storage_info(self) -> dict[str, Any]:
@@ -419,10 +438,24 @@ class BackupEngine:
             except (TypeError, ValueError):
                 size = 0
             backups_bytes += size
-            dest = str(b.get("destination") or "local")
-            by_dest.setdefault(dest, {"count": 0, "bytes": 0})
-            by_dest[dest]["count"] += 1
-            by_dest[dest]["bytes"] += size
+            # Count each physical copy once per destination (primary + extra mirrors),
+            # without double-counting the same destination. Logical totals stay in local/status.
+            dests: list[str] = []
+            primary_dest = str(b.get("destination") or "local")
+            if primary_dest:
+                dests.append(primary_dest)
+            mirrors: list[dict[str, Any]] = []
+            if isinstance(b.get("mirror"), dict):
+                mirrors.append(b["mirror"])
+            mirrors.extend(m for m in (b.get("extra_mirrors") or []) if isinstance(m, dict))
+            for m in mirrors:
+                d = str(m.get("destination") or "")
+                if d and d not in dests:
+                    dests.append(d)
+            for dest in dests:
+                by_dest.setdefault(dest, {"count": 0, "bytes": 0})
+                by_dest[dest]["count"] += 1
+                by_dest[dest]["bytes"] += size
 
         volumes: list[dict[str, Any]] = []
         console_error = None
@@ -456,19 +489,21 @@ class BackupEngine:
             "total_bytes": local_disk["total_bytes"], "free_bytes": local_disk["free_bytes"],
             "writable": True, "reason": None,
         }
-        preferred = str(cfg.get("backup_destination") or "m2")
+        selected = self._selected_destinations(cfg)
+        preferred = selected[0]
         fallback = str(cfg.get("fallback_destination") or "none")
-        active: str | None
-        fallback_active = False
-        if preferred == "local":
-            active = "local"
-        elif destinations.get(preferred, {}).get("available"):
-            active = preferred
-        elif cfg.get("fallback_enabled") and fallback not in ("none", preferred) and destinations.get(fallback, {}).get("available"):
-            active = fallback
-            fallback_active = True
-        else:
-            active = None
+
+        def _avail(dest: str) -> bool:
+            return dest == "local" or bool(destinations.get(dest, {}).get("available"))
+
+        active_list = [d for d in selected if _avail(d)]
+        inactive_list = [d for d in selected if not _avail(d)]
+        fallback_ready = bool(
+            inactive_list and cfg.get("fallback_enabled") and fallback not in ("none", "local")
+            and fallback not in selected and _avail(fallback)
+        )
+        active: str | None = active_list[0] if active_list else (fallback if fallback_ready else None)
+        fallback_active = bool(not active_list and fallback_ready)
         return {
             "local": {
                 "path": str(self.store.data_dir),
@@ -480,7 +515,11 @@ class BackupEngine:
             "destinations": destinations,
             "active_destination": active,
             "fallback_active": fallback_active,
+            "fallback_ready": fallback_ready,
             "preferred_destination": preferred,
+            "selected_destinations": selected,
+            "active_destinations": active_list,
+            "inactive_destinations": inactive_list,
             "fallback_destination": fallback,
             "fallback_enabled": bool(cfg.get("fallback_enabled")),
             "backups_by_destination": by_dest,
@@ -575,6 +614,7 @@ class BackupEngine:
         user_id: str | None = None,
         user_ids: list[str] | None = None,
         note: str | None = None,
+        notify: bool = True,
     ) -> dict[str, Any]:
         title_id = (title_id or "").strip().upper()
         if not is_safe_title_id(title_id):
@@ -628,9 +668,10 @@ class BackupEngine:
         )
         self.log.info(
             "backup_queued", f"Manual backup for {name} ({game['title_id']}) queued",
-            operation_id=op["operation_id"], title_id=game["title_id"], users=requested, backup_type="manual",
+            operation_id=op["operation_id"], title_id=game["title_id"], users=requested,
+            backup_type="manual", notify=bool(notify),
         )
-        self._launch(op["operation_id"], self._execute_manual_backup, game, requested, notes)
+        self._launch(op["operation_id"], self._execute_manual_backup, game, requested, notes, bool(notify))
         return {"operation_id": op["operation_id"], "state": "queued", "title_id": game["title_id"], "users": requested}
 
     def start_auto_backup(self, session: dict[str, Any]) -> dict[str, Any]:
@@ -654,7 +695,8 @@ class BackupEngine:
         self._launch(op["operation_id"], self._execute_auto_backup, dict(session))
         return {"operation_id": op["operation_id"], "state": "queued", "title_id": title}
 
-    def _execute_manual_backup(self, op_id: str, game: dict[str, Any], users: list[str], note: str | None) -> dict[str, Any]:
+    def _execute_manual_backup(self, op_id: str, game: dict[str, Any], users: list[str], note: str | None, notify: bool = True) -> dict[str, Any]:
+        self.jobs.update(op_id, notification_requested=bool(notify))
         return self._execute_backup_core(
             op_id, game=game, target_users=users, backup_type="manual", trigger="manual",
             only_changed=False, session_minutes=0, note=note,
@@ -761,12 +803,15 @@ class BackupEngine:
                 processed = int((total or 0) * overall / 100.0)
                 self.jobs.progress(op_id, overall, processed_bytes=processed, stage=stage, message_key=message_key)
 
-            meta = self._backup_one(
+            meta, partial = self._backup_one(
                 op_id=op_id, game=game, user_key=user_key, user_saves=user_saves, cfg=cfg,
                 backup_type=backup_type, trigger=trigger, session_minutes=session_minutes,
                 note=note, emit=emit,
             )
-            made.append({"backup_id": meta["backup_id"], "user_id": user_key, "title_id": game["title_id"]})
+            made.append({
+                "backup_id": meta["backup_id"], "user_id": user_key, "title_id": game["title_id"],
+                "partial": partial, "failed_targets": list(meta.get("mirror_errors") or []),
+            })
             if len(made) == 1 and len(target_users) == 1:
                 self.jobs.update(op_id, backup_id=meta["backup_id"], user_id=user_key)
 
@@ -775,8 +820,11 @@ class BackupEngine:
                 "auto_backup_completed", f"No new backup for {game['game_name']}: save unchanged",
                 title_id=game["title_id"], trigger=trigger, skipped=skipped,
             )
-            return {"skipped": skipped, "backup_ids": []}
-        return {"backup_ids": [m["backup_id"] for m in made], "backups": made, "skipped": skipped}
+            return {"skipped": skipped, "backup_ids": [], "partial": False}
+        return {
+            "backup_ids": [m["backup_id"] for m in made], "backups": made, "skipped": skipped,
+            "partial": any(m["partial"] for m in made),
+        }
 
     def _find_verified_by_fingerprint(self, title_id: str, user_key: str, fp: str) -> dict[str, Any] | None:
         for meta in self.store.all():  # newest first
@@ -853,11 +901,12 @@ class BackupEngine:
                 if self.ensure_icon(title_id, allow_fetch=True):
                     icon_name = self.store.copy_icon_into(title_id, workdir)
 
-            # Mirror to the selected console destination (with optional fallback).
-            dest_id, mirror = self._mirror_with_fallback(
+            # Mirror to every selected console destination (fallback is used at most once).
+            dest_id, mirror, extra_mirrors, mirror_errors = self._mirror_with_fallback(
                 payload, game, user_key, backup_id, cfg, local_crc, mirror_paths,
                 lambda frac, stage, key: emit(0.68 + 0.27 * clamp(frac, 0.0, 1.0), stage, key),
             )
+            partial = bool(mirror_errors)
             emit(0.96, "finalizing", "finalizing")
 
             details = None
@@ -905,6 +954,8 @@ class BackupEngine:
                 "trigger": trigger,
                 "note": note,
                 "mirror": mirror,
+                "extra_mirrors": extra_mirrors,
+                "mirror_errors": mirror_errors,
                 "last_verified_at": to_iso(utc_now()) if verified else None,
                 "restored_at": None,
                 "restored_count": 0,
@@ -914,18 +965,20 @@ class BackupEngine:
             # then upload the metadata file next to the mirror copy.
             self.store.commit_workdir(workdir, meta)
             committed = True
-            if mirror is not None:
+            for copied in [mirror] + list(extra_mirrors):
+                if not isinstance(copied, dict):
+                    continue
                 try:
                     self.adapter.upload_file(
                         str(self.store.backup_dir(backup_id) / "meta.json"),
-                        mirror["metadata_path"],
+                        copied["metadata_path"],
                         lambda _frac: None,
                     )
                 except Exception as exc:
                     self.log.warning(
                         "mirror_metadata_upload_failed",
                         f"Could not copy metadata file to drive ({backup_id})",
-                        backup_id=backup_id, error=str(exc),
+                        backup_id=backup_id, path=copied.get("metadata_path"), error=str(exc),
                     )
             emit(0.99, "finalizing", "finalizing")
             self.log.info(
@@ -934,10 +987,11 @@ class BackupEngine:
                 backup_id=backup_id, title_id=title_id, user_id=user_key, destination=dest_id,
                 backup_type=backup_type, trigger=trigger, size_bytes=meta["size_bytes"],
                 integrity_status=meta["integrity_status"], session_minutes=meta["session_minutes"],
+                partial=partial, failed_targets=len(mirror_errors),
             )
-            if verified:
+            if verified and not partial:
                 self._prune_group(title_id, user_key)
-            return meta
+            return meta, partial
         finally:
             if archive_src:
                 try:
@@ -962,61 +1016,99 @@ class BackupEngine:
         local_crc: str,
         mirror_paths: list[str],
         emit: Callable[[float, str, str], None],
-    ) -> tuple[str, dict[str, Any] | None]:
-        primary = self._resolve_destination(cfg)
-        dest_id = primary["destination"]
-        if dest_id == "local":
+    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]], list[dict[str, str]]]:
+        targets = [d for d in self._selected_destinations(cfg) if d != "local"]
+        if not targets:
             emit(1.0, "mirror_skipped", "local_only")
-            return "local", None
-        if primary.get("fallback_from"):
-            self.log.warning(
-                "destination_fallback",
-                f"Destination {primary['fallback_from']} unavailable (E001), switching to {dest_id}",
-                failed_destination=primary["fallback_from"], fallback_destination=dest_id, error_code="E001",
+            return "local", None, [], []
+        nt = len(targets)
+        volumes = self.adapter.list_volumes()
+        fallback = str(cfg.get("fallback_destination") or "none")
+        fallback_selected = fallback in targets
+        fallback_used = False
+        mirrors: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
+        last_error: SaveGuardError | None = None
+        for index, target in enumerate(targets):
+            target_emit = lambda frac, stage, key, _i=index: emit(
+                (_i + clamp(float(frac), 0.0, 1.0)) / nt, stage, key
             )
-        assert primary["volume"] is not None
-        paths_before = len(mirror_paths)
-        try:
-            mirror = self._mirror_to_volume(
-                payload, game, user_key, backup_id, cfg, local_crc, primary["volume"], mirror_paths, emit
-            )
-            return dest_id, mirror
-        except SaveGuardError as first:
-            # Remove anything the failed attempt left on the primary drive
-            # before (possibly) trying the fallback destination.
-            for leftover in mirror_paths[paths_before:]:
+            paths_before = len(mirror_paths)
+
+            def cleanup_attempt() -> None:
+                for leftover in mirror_paths[paths_before:]:
+                    try:
+                        self.adapter.console_delete(leftover)
+                    except Exception:
+                        pass
+                del mirror_paths[paths_before:]
+
+            vol = self._pick_volume(volumes, target)
+            err: SaveGuardError
+            if vol is None:
+                err = SaveGuardError(
+                    "E001", "Storage destination unavailable", message_key="destination_unavailable",
+                    details={"destination": target, "label": DEST_LABELS.get(target, target)},
+                )
+            else:
                 try:
-                    self.adapter.console_delete(leftover)
-                except Exception:
-                    pass
-            del mirror_paths[paths_before:]
-            already_fallback = primary.get("fallback_from") is not None
-            fb_id = str(cfg.get("fallback_destination") or "none")
+                    mirrors.append(self._mirror_to_volume(
+                        payload, game, user_key, backup_id, cfg, local_crc, vol, mirror_paths, target_emit
+                    ))
+                    continue
+                except SaveGuardError as exc:
+                    cleanup_attempt()
+                    err = exc
             can_fallback = (
-                cfg.get("fallback_enabled")
-                and not already_fallback
-                and first.code in FALLBACK_CODES
-                and fb_id not in ("none", dest_id)
+                bool(cfg.get("fallback_enabled"))
+                and fallback not in ("none", "local")
+                and fallback != target
+                and not fallback_selected
+                and not fallback_used
+                and err.code in FALLBACK_CODES
             )
-            if not can_fallback:
-                raise
+            if can_fallback:
+                fb_vol = self._pick_volume(volumes, fallback)
+                if fb_vol is not None:
+                    fallback_used = True
+                    self.log.warning(
+                        "destination_fallback",
+                        f"Destination {target} failed ({err.code}); switching to {fallback}",
+                        failed_destination=target, fallback_destination=fallback, error_code=err.code,
+                    )
+                    target_emit(0.05, "mirror_fallback", "destination_fallback")
+                    try:
+                        mirrors.append(self._mirror_to_volume(
+                            payload, game, user_key, backup_id, cfg, local_crc, fb_vol, mirror_paths, target_emit,
+                            fallback_from=target,
+                        ))
+                        self.log.info(
+                            "destination_fallback_ok",
+                            f"Fallback copy on {fallback} created for failed destination {target}",
+                            failed_destination=target, fallback_destination=fallback, error_code=err.code,
+                        )
+                    except SaveGuardError as second:
+                        cleanup_attempt()
+                        self.log.warning(
+                            "destination_fallback_failed",
+                            f"Fallback to {fallback} also failed ({second.code})",
+                            failed_destination=target, fallback_destination=fallback,
+                            error_code=err.code, fallback_error_code=second.code,
+                        )
+            # The intended target failed even when a fallback copy exists: keep the error,
+            # report the job as partial and never let it replace a complete backup via retention.
+            last_error = err
+            errors.append({"destination": target, "error_code": err.code})
             self.log.warning(
-                "destination_fallback",
-                f"Destination {dest_id} failed ({first.code}); switching to {fb_id}",
-                operation_id=None, failed_destination=dest_id, fallback_destination=fb_id, error_code=first.code,
+                "backup_target_failed",
+                f"Could not copy backup {backup_id} to {target}",
+                backup_id=backup_id, destination=target, error_code=err.code,
             )
-            try:
-                volumes = self.adapter.list_volumes()
-                fb_vol = self._pick_volume(volumes, fb_id)
-            except SaveGuardError:
-                fb_vol = None
-            if fb_vol is None:
-                raise first
-            emit(0.05, "mirror_fallback", "destination_fallback")
-            mirror = self._mirror_to_volume(
-                payload, game, user_key, backup_id, cfg, local_crc, fb_vol, mirror_paths, emit
-            )
-            return fb_id, mirror
+        if not mirrors:
+            assert last_error is not None
+            raise last_error
+        primary = mirrors[0]
+        return str(primary["destination"]), primary, mirrors[1:], errors
 
     def _mirror_to_volume(
         self,
@@ -1029,6 +1121,7 @@ class BackupEngine:
         volume: dict[str, Any],
         mirror_paths: list[str],
         emit: Callable[[float, str, str], None],
+        fallback_from: str | None = None,
     ) -> dict[str, Any]:
         mount = str(volume.get("path") or "").rstrip("/")
         dest_id = "m2" if mount.startswith("/mnt/ext") else ("usb" if mount.startswith("/mnt/usb") else "internal")
@@ -1069,6 +1162,7 @@ class BackupEngine:
             "metadata_path": metadata_path,
             "crc32": local_crc,
             "verified": verified,
+            "fallback_from": fallback_from,
         }
 
     # ------------------------------------------------------------------
@@ -1080,6 +1174,7 @@ class BackupEngine:
         group = [
             m for m in self.store.all()
             if m.get("title_id") == title_id and m.get("user_id") == user_key
+            and not m.get("mirror_errors")
         ]
         if len(group) <= 1:
             return []
@@ -1113,8 +1208,13 @@ class BackupEngine:
         if automatic and meta.get("protected"):
             return []
         warnings: list[str] = []
-        mirror = meta.get("mirror")
-        if isinstance(mirror, dict):
+        mirrors: list[dict[str, Any]] = []
+        if isinstance(meta.get("mirror"), dict):
+            mirrors.append(meta["mirror"])
+        for extra in meta.get("extra_mirrors") or []:
+            if isinstance(extra, dict):
+                mirrors.append(extra)
+        for mirror in mirrors:
             for path_key in ("path", "metadata_path"):
                 path = mirror.get(path_key)
                 if not path:
@@ -1129,6 +1229,111 @@ class BackupEngine:
                     )
         self.store.delete_backup(str(meta["backup_id"]))
         return warnings
+
+    def repair_backup_mirrors(self, backup_id: str) -> dict[str, Any]:
+        meta = self.store.get(backup_id)
+        if meta is None:
+            raise SaveGuardError("E006", "Damaged backup", message_key="backup_not_found", details={"backup_id": backup_id, "reason": "not_found"})
+        active = self.jobs.active()
+        if active is not None:
+            raise SaveGuardError("E011", "Operation already active", details={"active_operation_id": active["operation_id"]})
+        payload = self.store.payload_path(backup_id)
+        if not payload.is_file():
+            raise SaveGuardError("E006", "Damaged backup", message_key="backup_payload_missing", details={"backup_id": backup_id, "reason": "payload_missing"})
+        expected = str(meta.get("checksum") or "").lower()
+        if not expected or sha256_file(payload).lower() != expected:
+            raise SaveGuardError("E005", "Integrity check failed", message_key="checksum_mismatch", details={"backup_id": backup_id, "reason": "source_checksum_invalid"})
+        local_crc = crc32_file(payload)
+        try:
+            volumes = self.adapter.list_volumes()
+        except SaveGuardError:
+            volumes = []
+        mirrors: list[dict[str, Any]] = []
+        if isinstance(meta.get("mirror"), dict) and meta["mirror"].get("path"):
+            mirrors.append(meta["mirror"])
+        for extra in meta.get("extra_mirrors") or []:
+            if isinstance(extra, dict) and extra.get("path"):
+                mirrors.append(extra)
+        repaired: list[str] = []
+        already_ok: list[str] = []
+        failed: list[dict[str, str]] = []
+        warnings: list[str] = []
+        for mirror in mirrors:
+            mdest = str(mirror.get("destination") or "")
+            vol = self._pick_volume(volumes, mdest)
+            if vol is None:
+                failed.append({"destination": mdest, "error_code": "E001"})
+                warnings.append(f"Could not repair console copy on {mdest} (E001)")
+                continue
+            actual = str(vol.get("path") or "").rstrip("/")
+            eff = self._effective_mirror_path(str(mirror.get("path") or ""), str(mirror.get("mount") or ""), actual)
+            eff_meta = self._effective_mirror_path(str(mirror.get("metadata_path") or ""), str(mirror.get("mount") or ""), actual)
+            try:
+                present = self.adapter.console_stat(eff)
+            except SaveGuardError:
+                present = False
+            if present:
+                try:
+                    if self.adapter.console_hash_crc32(eff).lower() == local_crc.lower():
+                        already_ok.append(mdest)
+                        mirror["verified"] = True
+                        mirror["crc32"] = local_crc
+                        mirror["mount"] = actual
+                        mirror["path"] = eff
+                        mirror["metadata_path"] = eff_meta
+                        continue
+                except SaveGuardError:
+                    pass
+            code = ""
+            try:
+                self.adapter.console_mkdir(eff.rsplit("/", 1)[0])
+                self.adapter.upload_file(str(payload), eff, lambda _frac: None)
+                if self.adapter.console_hash_crc32(eff).lower() != local_crc.lower():
+                    code = "E005"
+            except SaveGuardError as exc:
+                code = exc.code or "E099"
+            except Exception:
+                code = "E099"
+            if code:
+                try:
+                    self.adapter.console_delete(eff)
+                except Exception:
+                    pass
+                failed.append({"destination": mdest, "error_code": code})
+                warnings.append(f"Could not repair console copy on {mdest} ({code})")
+            else:
+                repaired.append(mdest)
+                mirror["verified"] = True
+                mirror["crc32"] = local_crc
+                mirror["mount"] = actual
+                mirror["path"] = eff
+                mirror["metadata_path"] = eff_meta
+        if repaired or already_ok:
+            self.store.save_meta(meta)
+            meta_path = str(self.store.backup_dir(backup_id) / "meta.json")
+            for mirror in mirrors:
+                mpath = str(mirror.get("metadata_path") or "")
+                mdest = str(mirror.get("destination") or "")
+                if not mpath or (mdest not in repaired and mdest not in already_ok):
+                    continue
+                try:
+                    self.adapter.console_mkdir(mpath.rsplit("/", 1)[0])
+                    self.adapter.upload_file(meta_path, mpath, lambda _frac: None)
+                except Exception as exc:
+                    self.log.warning(
+                        "mirror_repair_metadata_failed", f"Could not copy metadata after repair ({backup_id})",
+                        backup_id=backup_id, destination=mirror.get("destination"), error=str(exc),
+                    )
+                    warnings.append(f"Metadata copy failed on {mirror.get('destination')}")
+                    failed.append({"destination": str(mirror.get("destination") or ""), "error_code": "E099"})
+        result = {
+            "backup_id": backup_id, "ok": not failed, "repaired_count": len(repaired),
+            "repaired": repaired, "already_ok": already_ok, "failed": failed, "warnings": warnings,
+        }
+        self.log.log("warning" if failed else "info", "mirror_repair_failed" if failed else "mirror_repaired",
+                     f"Backup copies repaired for {backup_id}" if not failed else f"Backup copy repair incomplete for {backup_id}",
+                     backup_id=backup_id, repaired=repaired, already_ok=already_ok, failed=failed)
+        return result
 
     def delete_backup(self, backup_id: str) -> dict[str, Any]:
         meta = self.store.get(backup_id)
@@ -1178,6 +1383,13 @@ class BackupEngine:
         self.log.info("verify_queued", f"Integrity check for {backup_id} queued", operation_id=op["operation_id"], backup_id=backup_id)
         self._launch(op["operation_id"], self._execute_verify, backup_id)
         return {"operation_id": op["operation_id"], "state": "queued", "backup_id": backup_id}
+
+    @staticmethod
+    def _effective_mirror_path(path: str, mount: str, actual_mount: str) -> str:
+        mt = (mount or "").rstrip("/")
+        if mt and (path == mt or path.startswith(mt + "/")):
+            return (actual_mount or "").rstrip("/") + path[len(mt):]
+        return path
 
     def _execute_verify(self, op_id: str, backup_id: str) -> dict[str, Any]:
         meta = self.store.get(backup_id)
@@ -1238,56 +1450,122 @@ class BackupEngine:
             )
         setpct(78, stage="archive_ok", key="archive_ok")
 
-        mirror_ok: bool | None = None
+        mirror_ok: bool | None = False
         mirror_status = "none"
         warnings: list[str] = []
-        mirror = meta.get("mirror")
-        if isinstance(mirror, dict) and mirror.get("path"):
+        mirrors: list[dict[str, Any]] = []
+        if isinstance(meta.get("mirror"), dict) and meta["mirror"].get("path"):
+            mirrored = meta["mirror"]
+            mirrors.append(mirrored)
+        for extra in meta.get("extra_mirrors") or []:
+            if isinstance(extra, dict) and extra.get("path"):
+                mirrors.append(extra)
+        mirror_results: list[dict[str, Any]] = []
+        checked = 0
+        unavailable = 0
+        missing = 0
+        if mirrors:
             setpct(82, stage="verifying_mirror", key="verifying_mirror")
             local_crc = crc32_file(payload)
             try:
-                remote_crc = self.adapter.console_hash_crc32(str(mirror["path"]))
-            except SaveGuardError as exc:
-                mirror_status = "unavailable"
-                mirror_ok = None
-                warnings.append(f"Console copy cannot be verified: {exc.code} {exc.message}")
-            else:
+                volumes = self.adapter.list_volumes()
+            except SaveGuardError:
+                volumes = []
+            for mirror in mirrors:
+                mdest = str(mirror.get("destination") or "")
+                mount = str(mirror.get("mount") or "")
+                stored_path = str(mirror.get("path") or "")
+                vol = self._pick_volume(volumes, mdest)
+                if vol is None:
+                    unavailable += 1
+                    warnings.append(f"Console copy cannot be verified on {mdest}: drive unavailable")
+                    mirror_results.append({"destination": mirror.get("destination"), "status": "unavailable"})
+                    continue
+                eff = self._effective_mirror_path(stored_path, mount, str(vol.get("path") or ""))
+                try:
+                    present = self.adapter.console_stat(eff)
+                except SaveGuardError as exc:
+                    unavailable += 1
+                    warnings.append(f"Console copy cannot be verified on {mdest}: {exc.code} {exc.message}")
+                    mirror_results.append({"destination": mirror.get("destination"), "status": "unavailable"})
+                    continue
+                if not present:
+                    missing += 1
+                    mirror["verified"] = False
+                    mirror_results.append({"destination": mirror.get("destination"), "status": "missing"})
+                    warnings.append(f"Console copy missing on {mdest} ({eff})")
+                    self.log.warning(
+                        "mirror_copy_missing", f"Backup copy is missing on the connected drive: {mdest}",
+                        backup_id=backup_id, destination=mdest, path=eff, reason="copy_missing",
+                    )
+                    continue
+                remote_crc = ""
+                try:
+                    remote_crc = self.adapter.console_hash_crc32(eff)
+                except SaveGuardError as exc:
+                    if getattr(exc, "message_key", "") == "mirror_file_missing" or exc.code == "E001" and "missing" in (exc.message or "").lower():
+                        missing += 1
+                        mirror["verified"] = False
+                        mirror_results.append({"destination": mirror.get("destination"), "status": "missing"})
+                        warnings.append(f"Console copy missing on {mdest} ({eff})")
+                        self.log.warning(
+                            "mirror_copy_missing", f"Backup copy is missing on the connected drive: {mdest}",
+                            backup_id=backup_id, destination=mdest, path=eff, reason="copy_missing",
+                        )
+                    else:
+                        unavailable += 1
+                        warnings.append(f"Console copy cannot be verified on {mdest}: {exc.code} {exc.message}")
+                        mirror_results.append({"destination": mirror.get("destination"), "status": "unavailable"})
+                    continue
                 if remote_crc.lower() == local_crc.lower():
-                    mirror_ok = True
-                    mirror_status = "verified"
+                    checked += 1
                     mirror["verified"] = True
                     mirror["crc32"] = local_crc
+                    mirror_results.append({"destination": mirror.get("destination"), "status": "verified"})
                 else:
-                    mirror_ok = False
-                    mirror_status = "corrupt"
                     mirror["verified"] = False
-                    meta["mirror"] = mirror
                     self.store.save_meta(meta)
                     self.log.error(
                         "verify_failed", f"Integrity check failed: copy of {backup_id} on drive is damaged",
                         backup_id=backup_id, error_code="E005", reason="mirror_checksum_mismatch",
+                        destination=mirror.get("destination"),
                     )
                     raise SaveGuardError(
                         "E005", "Integrity check failed", message_key="mirror_checksum_mismatch",
-                        details={"backup_id": backup_id, "reason": "mirror_checksum_mismatch", "local_crc32": local_crc, "remote_crc32": remote_crc},
+                        details={
+                            "backup_id": backup_id, "reason": "mirror_checksum_mismatch",
+                            "destination": mirror.get("destination"),
+                            "local_crc32": local_crc, "remote_crc32": remote_crc,
+                        },
                     )
+            if missing:
+                mirror_status = "missing"
+                mirror_ok = False
+            elif unavailable:
+                mirror_status = "unavailable"
+                mirror_ok = None
+            elif checked:
+                mirror_status = "verified"
+                mirror_ok = True
         meta["integrity_status"] = "verified"
         meta["last_verified_at"] = to_iso(utc_now())
-        meta["mirror"] = mirror
         self.store.save_meta(meta)
         setpct(96, stage="finalizing", key="finalizing")
         self.log.info(
             "verify_completed", f"Integrity check for {backup_id} successful",
-            backup_id=backup_id, mirror_status=mirror_status, warnings=warnings,
+            backup_id=backup_id, mirror_status=mirror_status, mirrors=mirror_results, warnings=warnings,
         )
-        self._prune_group(str(meta.get("title_id")), str(meta.get("user_id")))
+        if not meta.get("mirror_errors"):
+            self._prune_group(str(meta.get("title_id")), str(meta.get("user_id")))
         return {
             "backup_id": backup_id,
             "checksum_ok": True,
             "archive_ok": True,
             "mirror_ok": mirror_ok,
             "mirror_status": mirror_status,
+            "mirrors": mirror_results,
             "integrity_status": "verified",
+            "repair_available": bool(missing),
             "warnings": warnings,
         }
 
@@ -1406,13 +1684,22 @@ class BackupEngine:
             def emit_safety(frac: float, stage: str, key: str) -> None:
                 setpct(12 + 30 * clamp(frac, 0.0, 1.0), "safety_backup", key)
 
-            safety = self._backup_one(
+            safety, _partial = self._backup_one(
                 op_id=op_id, game=game, user_key=target_user, user_saves=matching, cfg=cfg,
                 backup_type="pre_restore", trigger="pre_restore", session_minutes=0,
                 note=f"Automatic backup before restoring {backup_id}",
                 emit=emit_safety,
             )
             safety_id = str(safety["backup_id"])
+            if _partial:
+                # Explicit restore policy: a verified local safety copy is sufficient to proceed;
+                # failed intended mirrors stay recorded on the pre_restore backup and are logged.
+                self.log.warning(
+                    "restore_safety_backup_partial",
+                    "Restore continues with the verified local safety copy; some mirror targets failed",
+                    backup_id=backup_id, title_id=title_id, user_id=target_user,
+                    safety_backup_id=safety_id, failed_targets=list(safety.get("mirror_errors") or []),
+                )
         else:
             self.log.info(
                 "restore_no_current_save",

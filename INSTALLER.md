@@ -8,7 +8,7 @@ The installer checks two files. The **app image** contains the interface you see
 
 | Installer | Download size | Where the files come from |
 | --- | ---: | --- |
-| `saveguard_installer.elf` | 15,041,776 bytes | Embedded app and agent, no internet required |
+| `saveguard_installer.elf` | 15,074,632 bytes | Embedded app and agent, no internet required |
 
 The tested console used firmware 14.42, kstuff, an ELF loader at `127.0.0.1:9021` and ShadowMount+ at `127.0.0.1:10101`. The loader starts the agent. ShadowMount+ makes the app image available to the system.
 
@@ -26,8 +26,8 @@ For the SaveGuard entry, choose `saveguard_installer.elf`.
 ## What to expect
 
 1. **Check the installation.** A lock on loopback port `34198` prevents two installers from running together. The installer checks the files locally.
-2. **Install or repair if needed.** Valid files skip installation. When a file is missing, incomplete or damaged, the installer verifies the embedded replacement data before putting it in place. As soon as installation or repair starts, a system notification is shown: `PS5 SaveGuard is being installed. Please wait while ShadowMount+ makes the app available. This can take up to a minute.` A newer installer upgrades an older installation (for example 0.6.0, 0.7.0, 0.8.0 or the local 0.8.1 preview) to its embedded 0.9.1 files.
-3. **Start the agent.** The installer sends the agent to the ELF loader if necessary and waits for `/health`.
+2. **Install or repair if needed.** Valid files skip installation. When a file is missing, incomplete or damaged, the installer verifies the embedded replacement data before putting it in place. As soon as installation or repair starts, a system notification is shown: `PS5 SaveGuard is being installed. Please wait while ShadowMount+ makes the app available. This can take up to a minute.` A newer installer upgrades an older installation (for example 0.6.0, 0.7.0, 0.8.0 or the local 0.8.1 preview) to its embedded 0.10.0 files.
+3. **Start the agent.** The installer reads `/health` version and pid. If an agent is running with a different version and supports the loopback-only `/agent/restart` endpoint, the installer stops it cleanly, sends the installed agent to the ELF loader and verifies the new running version. If an older agent lacks that endpoint, the log says explicitly that a manual restart is required instead of claiming the running process was replaced.
 4. **Register a newly written image (fresh install or repair only).** ShadowMount+ is asked to `scan` once so the title appears in the library. The installer also writes `/data/PS5SaveGuard/update/offer_update.flag` for the first app start.
 5. **Exit – the app is not started.** The installer never launches the app, neither manually nor from the autoload list: open **PS5 SaveGuard** from the home screen. On the **first start after an installation** the app checks the update source immediately; if a newer version is available it opens the offer dialog “Update to vX.Y.Z installieren?” (Cancel / Install now) right away and removes the flag file. If the check fails because the console is offline, the flag stays for the next start; without a newer version the flag is simply removed. Later starts do not show the dialog automatically.
 6. **Autoload (optional).** Add the installer to your payload manager’s autoload list to run the check on every console start; with a valid installation it skips installation, starts only the agent and exits. Otherwise run it manually after a restart.
@@ -52,7 +52,7 @@ The installer cleans up its own temporary files (`*.download`, `*.part`, `instal
 - **App** — The installer checks the regular file, exFAT boot sector (`EXFAT   ` and `0x55AA`), sector and cluster sizes, volume length, FAT, heap and root cluster. The file size must match the declared volume length in bytes. The root must contain `eboot.bin` and `sce_sys`.
 - **Agent** — The installer checks the ELF signature and SHA-256 against the saved or embedded hash.
 - **Updates** — The app updater records the new image size and hash in `update/applied.txt`. After a successful launch the new app writes `install.json`. This lets the installer recognize an updated image. A structurally valid legacy image without a manifest can be adopted on first use. A hash mismatch against both the existing manifest and embedded hash triggers repair.
-- **Embedded assets** — The installer embeds the 67,108,864-byte image and 5,082,056-byte agent compressed with zlib to about 12 MB and 2.9 MB. It verifies both after decompression. Log entries identify `installing PS5-SaveGuard.exfat (embedded)` and `installing saveguard_agent.elf (embedded)`. The installer contains no network code. The app offers an available update on its first start after the installation (see step 5); later app updates use the internet.
+- **Embedded assets** — The installer embeds the 67,108,864-byte image and 5,099,608-byte agent compressed with zlib to about 12 MB and 2.9 MB. It verifies both after decompression. Log entries identify `installing PS5-SaveGuard.exfat (embedded)` and `installing saveguard_agent.elf (embedded)`. The installer contains no network code. The app offers an available update on its first start after the installation (see step 5); later app updates use the internet.
 
 ## Build from source
 

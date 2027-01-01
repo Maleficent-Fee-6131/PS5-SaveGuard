@@ -535,8 +535,10 @@ static void add_volume(sg_volume *out, int *n, int max, const char *path, const 
     if (*n >= max) return;
     struct statvfs v;
     if (statvfs(path, &v) != 0) return;
-    long long total = (long long)v.f_blocks * (long long)v.f_bsize;
-    long long freeb = (long long)v.f_bfree * (long long)v.f_bsize;
+    /* f_blocks/f_bavail count filesystem fragments in f_frsize units (not f_bsize). */
+    unsigned long block = v.f_frsize ? (unsigned long)v.f_frsize : (unsigned long)v.f_bsize;
+    long long total = (long long)v.f_blocks * (long long)block;
+    long long freeb = (long long)v.f_bavail * (long long)block;
     sg_volume *vol = &out[(*n)++];
     memset(vol, 0, sizeof *vol);
     snprintf(vol->path, sizeof vol->path, "%s", path);

@@ -85,6 +85,7 @@ SQLite and stays fully functional when the DB is missing or invalid (`available:
 | `set_save_compatibility` | Records a local user/database test result in `compat.sqlite` with explicit status and metadata |
 | `get_save_compatibilities` | Lists stored compatibility rows (optional `title_id` filter) |
 | `reload_gamedb` | Reopens the read-only database after replacing the file |
+| `install_gamedb_update` | Validates `/data/PS5SaveGuard/gamedb/games.db.new`, atomically swaps it into `games.db` (old file kept as `games.db.bak`), reloads and returns `get_gamedb_info` data; never touches `compat.sqlite` |
 | `clear_cover_cache` | Removes files from `<data>/covers` |
 
 `get_games` entries include `db_in_database`, `db_game_id`, `db_game_key`, `db_canonical_name`,
@@ -92,9 +93,30 @@ SQLite and stays fully functional when the DB is missing or invalid (`available:
 `db_cover`, so clients can group regional releases under one canonical game without changing
 existing fields.
 
+### In-app database update
+
+The GUI checks `gamedb_manifest.json` from the project's `main` branch on the configured update path
+(`https://raw.githubusercontent.com/Maleficent-Fee-6131/PS5-SaveGuard/main/gamedb/`). The manifest
+must contain `schema_version: 1`, a non-empty `db_version`, and a `database` object with a safe
+file name, positive byte size and 64-hex SHA-256. The GUI downloads the referenced SQLite file
+with the native download task into `/data/PS5SaveGuard/gamedb/games.db.new` (size and SHA-256
+checked); when the database is missing and the console is online, this runs automatically. It
+then calls `install_gamedb_update`.
+
+The agent holds its database lock, validates the staged file with `PRAGMA quick_check`, required
+tables (`database_metadata`, `games`, `game_releases`, `game_titles`, `game_covers`),
+`schema_version=1`, non-empty `db_version` and non-zero game/release counts. Only then does it
+rename the old `games.db` to `games.db.bak`, rename the staged file into place and reopen it.
+If any step fails, the old database is restored and stays active. The previous database is kept
+as `games.db.bak` after a successful update too. The separate `compat.sqlite` is never modified.
+After success the GUI immediately displays the new `db_version`, `generated_at` and counts and
+re-runs Re-Region checks without restarting the app. Failures are localized in the GUI (invalid
+database, replacement failure, invalid source, size mismatch, offline), while technical reasons
+are written to the agent log and `/data/PS5SaveGuard/gamedb_update_error.log`.
+
 ### Compatibility database and user reports
 
-The read-only game catalogue is shipped as `gamedb/saveguard_gamedb.sqlite`. User compatibility results are stored separately in the console-local `compat.sqlite` (database updates never overwrite them). The compatibility database grows only through explicit user reports from in-game tests: a same-game pair stays `unknown` until the user reports success or failure after testing. The GUI persists an open post-port confirmation across app restarts and offers "Confirmed in game", "Did not work" and "Not tested in game"; the neutral option resolves the prompt without inserting a compatibility claim. Confirmations are never set automatically, and reports are currently local to the console rather than uploaded automatically.
+The read-only game catalogue is shipped as `gamedb/saveguard_gamedb.sqlite`. User compatibility results are stored separately in the console-local `compat.sqlite` (database updates never overwrite them). The compatibility database grows only through explicit user reports from in-game tests: a same-game pair stays `unknown` until the user reports success or failure after testing. The GUI persists an open post-port confirmation across app restarts and offers "Confirmed in game", "Did not work" and "Not tested in game"; the neutral option resolves the prompt without inserting a compatibility claim. Confirmations are never set automatically. Explicit confirmed/incompatible reports are synchronized between consoles through the compatibility service when online; local pending reports are kept during outages and uploaded later. Only minimal fields (Title IDs, platform, status, tested date/version/edition/DLC) are uploaded; notes, limitations and backup IDs stay local. Remote entries are stored with source `community_sync`. The protocol and Worker are documented in [sync/README.md](../sync/README.md).
 
 ### Compatibility statuses
 
@@ -104,11 +126,17 @@ values as the compatibility database). Rules:
 - Same Title ID -> `identical_version`.
 - Different canonical game -> `incompatible` (never based on name similarity).
 - Different platform (PS4 vs PS5) -> `unsupported`, never automatically assumed compatible.
-- Same game/platform region pair without a stored test -> `unknown`; a stored row supplies its
-  explicit status and tested version/limitations.
-- Execution of a re-region on SaveGuard's raw sealed backups is **not supported**:
-  `transfer_supported:false`, `reason_key:"encrypted_save_container"`. SaveGuard reports this
-  instead of simulating a copy. See `docs/re-region-research.md`.
+- Same game/platform region pair without a stored test -> `unknown` (shown in the GUI as yellow
+  **Ungetestet**; the native transfer stays technically available with a warning). A missing
+  entry is never treated as unsupported. A stored row supplies its explicit status and tested
+  version/limitations; only explicit `incompatible`/`unsupported` entries show red
+  **Nicht unterstützt**. A missing database is shown separately as **Datenbank nicht verfügbar**.
+- Legacy local DIRT5 rows (`PPSA01551 -> PPSA01552`) with `incompatible`/`unsupported` are removed
+  once by the compatibility migration (`dirt5_legacy_incompatible_reset_0_11`), so that pair is
+  untested again instead of blanket-blocked. Later explicit user reports are preserved.
+- Raw sealed backups are not edited by the PC-free compatibility check; native PS5 Re-Region is
+  the product path (Beta). See `docs/native-reregion-feasibility.md` and
+  `docs/re-region-research.md`.
 
 ## Cover system
 

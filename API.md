@@ -112,6 +112,7 @@ See [ERROR_CODES.md](ERROR_CODES.md) for all codes, `message_key`s and HTTP stat
 | [`restore_backup`](#restore_backup) | Restore Backup | `operation_id` |
 | [`delete_backup`](#delete_backup) | Delete Backup | Delete result |
 | [`verify_backup`](#verify_backup) | Check integrity | `operation_id` |
+| [`repair_backup_mirrors`](#repair_backup_mirrors) | Recreate missing/damaged mirror copies from the verified local backup | Repair result |
 | [`protect_backup`](#protect_backup) | Set/Remove extinguishing protection | Backup object |
 | [`get_progress`](#get_progress) | Retrieve Progress | Procedures |
 | [`get_logs`](#get_logs) | Retrieve Event Log | Log entries |
@@ -421,7 +422,11 @@ Parameters: none.
     "local": {"id": "local", "label": "Local storage only", "kind": "local", "available": true, "mount": "…", "…": "…"}
   },
   "active_destination": "m2",
+  "active_destinations": ["m2"],
+  "inactive_destinations": [],
+  "selected_destinations": ["m2"],
   "fallback_active": false,
+  "fallback_ready": false,
   "preferred_destination": "m2",
   "fallback_destination": "usb",
   "fallback_enabled": false,
@@ -432,7 +437,9 @@ Parameters: none.
 ```
 
 - `destinations.*.reason`: `null`, `"not_connected"` (no matching drive) or `"console_unreachable"`.
-- `active_destination`: Target that the next backup attempt would use (`null` if neither preferred target nor fallback are available). `fallback_active` is `true` if currently avoided the fallback.
+- `selected_destinations`, `active_destinations`, `inactive_destinations`: authoritative multi-target selection and its current availability. `active_destination` remains the first active target for older clients (`null` if none); `fallback_active` is `true` when only the fallback is available; `fallback_ready` is `true` when at least one selected target is unavailable and an unselected fallback is enabled/available.
+- `backups_by_destination`: number and bytes of physical copies per destination, counting each extra mirror once and never double-counting a destination; `local.backups_count` remains the logical backup count.
+- Storage totals and free bytes use `f_blocks * f_frsize` and `f_bavail * f_frsize` (falling back to `f_bsize` only when `f_frsize` is zero); on PS5 exFAT `f_frsize` differs from `f_bsize`, so using `f_bsize` would report half the capacity. `internal`/`local` free space is the space actually available to applications (reserved blocks excluded).
 - `console_error`: Error object if the volumes could not be queried (then `m2`/`usb`/`internal` are not available), otherwise `null`.
 - `local.mount`/`local.path`: local data directory (console mode: `/data/PS5SaveGuard`); `backups_bytes` is the sum of `size_bytes` of all backups (not the size of the entire data directory).
 - Console mode: `destinations.m2/usb/internal.available` comes from `statvfs` to `/mnt/ext*`, `/mnt/usb*`, `/data` (placeholder mounts under 256 MiB are not available); `all_volumes` lists all the found mounts including `/mnt/ext0`/`/mnt/usb0…7` with `is_placeholder`.
@@ -447,6 +454,7 @@ Parameters:
 | `user_id` | String `user_xxxxxxxx` | yes | Just secure this profile. |
 | `user_ids` | List of `user_xxxxxxxx` | yes | Secure certain profiles (not together with `user_id`). |
 | `note` | String ≤ 300 characters | yes | Note in `meta.note`. |
+| `notify` | Boolean | no (default `true`) | When `false`, the agent suppresses the system toasts for this manual backup job; GUI batch backups (`Alle sichern`) use `false` because progress is shown live in the app. Single manual and automatic backups keep `true`. |
 
 Without `user_id`/`user_ids` all profiles are secured with the save. Result immediately: `{"operation_id":"job_000010","state":"queued","title_id":"PPSA91001","users":["user_00000001"]}`. Progress over `get_progress`; at the end `operation.result` delivers the generated `backup_ids`.
 
@@ -465,9 +473,8 @@ Result immediately: `{"operation_id":"job_000011","state":"queued","backup_id":"
 
 Instant error: `E006` (unknown backup), `E007` (not matching profile), `E005` (unverified backup), `E004` (playing), `E011` (active other operation), `-32602`.
 
-Procedure: SHA-256 check of the `payload.zip` → additional `pre_restore` backup of the current game status (if any; error breaks off) → Restore via Staging + Rollback copy + Journal (Console mode) or `restore_save_archive` (Mock/Alt adapter) → End. If failure: process `failed` with `error_code`; the `pre_restore` backup remains, the target is restored from the rollback copy.
-`result` see above. The `pre_restore` backup uses the current target settings (`backup_destination`, if applicable Fallback, and `verify_integrity`); if the target is not available or too full, the recovery will be stopped (e.g. E001/E002). If a recovery is possible even with M.2/USB not available, `backup_destination: "local"` or an active fallback must be configured. An `pre_restore` backup will solve
-**none** Retention from (the source remains during the restore); it counts with the next normal retention.
+Procedure: SHA-256 check of the `payload.zip` -> additional `pre_restore` backup of the current game status (if any) -> Restore via Staging + Rollback copy + Journal (Console mode) or `restore_save_archive` (Mock/Alt adapter) -> End. If failure: process `failed` with `error_code`; the `pre_restore` backup remains, the target is restored from the rollback copy.
+`result` see above. The `pre_restore` backup uses the current target settings and `verify_integrity`. It is created locally first, then mirrored to every selected target. All intended targets must fail for the safety backup itself to fail (E001/E002) and cancel the restore. If at least one intended target or the verified local copy succeeds, the restore proceeds; a partial safety backup is recorded in `mirror_errors` and logged as `restore_safety_backup_partial`. A `pre_restore` backup never triggers retention.
 
 ### `delete_backup`
 
@@ -482,8 +489,14 @@ Parameters: `backup_id` (mandatory). Synchronous result: `{"backup_id":"backup_0
 ### `verify_backup`
 
 Parameters: `backup_id` (required). Result immediately: `{"operation_id":"job_000012","state":"queued","backup_id":"backup_000012"}`. Unknown ID → `E006`. The process (`operation: "verify"`) returns at the end `result` as above; error codes: `E005` (SHA-256/ZIP/Spiegel-CRC wrong), `E006` (archive missing), `E011`. If local damage occurs, `integrity_status` is set to `corrupt` (or `missing`); if local archive is intact and only damaged.
-Mirror remains the local backup `verified`, but the operation fails with `E005` (`mirror_checksum_mismatch`). If the console is not reachable, the operation `completed` will be `mirror_status: "unavailable"` and a warning. After successful testing, the retention for the group will be executed. Attention: If an older `unverified` backup is only verified now and is outside the latest `max_versions` (and is not
-The retention can be removed immediately afterwards – if necessary, set it to `protect_backup`.
+Mirror remains the local backup `verified`, but the operation fails with `E005` (`mirror_checksum_mismatch`) and the affected mirror is marked `verified:false`. If a drive is not mounted, the operation `completed` has `mirror_status:"unavailable"`, `mirror_ok:null` and a warning. If the drive is mounted but the file is missing, the copy is reported separately as `status:"missing"`, `mirror_status:"missing"`, `mirror_ok:false`, `repair_available:true`, and the mirror is marked `verified:false`; this is not treated as an unplugged drive. Missing/damaged copies can be restored with `repair_backup_mirrors`. Retention runs only after verifying a complete backup (no `mirror_errors`); partial backups never count as complete versions and never displace them. Protect the backup if it is outside `max_versions`.
+
+### `repair_backup_mirrors`
+
+Parameters: `backup_id` (required). Synchronous result: `{"backup_id":"backup_000014","ok":true,"repaired_count":1,"repaired":["usb"],"already_ok":["m2"],"failed":[],"warnings":[]}`.
+
+- Recreates missing or damaged mirror archives from the verified local backup after checking its SHA-256 and CRC32. The copy is verified before success; metadata next to the mirror is refreshed. An unplugged target returns `ok:false` with `error_code:"E001"` and is not silently treated as repaired. Active operation returns `E011`; unknown backup returns `E006`; invalid local backup returns `E005`.
+- `repair_available` from `verify_backup` indicates at least one copy is missing on a mounted drive. The GUI shows **Kopien reparieren** when a mirror is unverified.
 
 ### `protect_backup`
 
@@ -588,15 +601,15 @@ The update check is not a backend RPC, but an HTTP(S) GET of the GUI to `config.
 
 ```json
 {
-  "tag_name": "v0.9.1",
+  "tag_name": "v0.10.0",
   "draft": false,
   "prerelease": false,
   "body": "Changes …",
   "assets": [
     {"name": "PS5-SaveGuard.exfat", "size": 67108864, "digest": "sha256:<64 hex>",
-     "browser_download_url": "https://github.com/…/releases/download/v0.9.1/PS5-SaveGuard.exfat"},
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.0/PS5-SaveGuard.exfat"},
     {"name": "SHA256SUMS.txt", "size": 300,
-     "browser_download_url": "https://github.com/…/releases/download/v0.9.1/SHA256SUMS.txt"}
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.0/SHA256SUMS.txt"}
   ]
 }
 ```
@@ -613,10 +626,10 @@ again and checks `<controlDir>/booted.txt` (the new version writes `APP_VERSION`
 - `API_VERSION` is `1.0`. Method names, mandatory fields and meanings are not changed incompatiblely within 1.x; new optional fields or methods can be added. The GUI must ignore unknown fields.
 - `get_version` and `get_capabilities` are the sources for version and function checks when starting the GUI.
 - `config_version` (1) and `backup.schema_version` (1) are separate schema versions.
-- Live operation is the on-console payload (`backend_mode: "console"`, version 0.9.1), accessible under `http://127.0.0.1:8799` on PS5 (or LAN with tokens). GUI does not need to know PS5Upload or a PC service; the Mock (`backend_mode: "mock"`, port 8731) provides the same API for development.
+- Live operation is the on-console payload (`backend_mode: "console"`, version 0.10.0), accessible under `http://127.0.0.1:8799` on PS5 (or LAN with tokens). GUI does not need to know PS5Upload or a PC service; the Mock (`backend_mode: "mock"`, port 8731) provides the same API for development.
 - GUI recommendation: When starting `get_version` + `get_capabilities` + `get_status`, call and align the displayed functions to `features`/`methods` instead of guessing versions. `backend_mode` distinguishes `"console"` and `"mock"`; `mock.*` methods only offer if they are in `methods`.
 
-## Game database and compatibility methods (0.9.1)
+## Game database and compatibility methods (0.10.0)
 
 Migration from 0.8.0 (and the local 0.8.1 preview): `get_gamedb_info.reregion` and supported `check_reregion.native_transfer` responses use `beta` in place of `experimental`. `get_native_info` uses `beta_available` in place of `experimental_available`. For transfer decisions, check `native_transfer.supported` for the specific pair. The maturity label alone says nothing about a particular game's acceptance of a save.
 
@@ -633,9 +646,12 @@ agent still runs; read methods return `available:false`/empty results and `get_g
 | `get_game_details` | `title_id` | release, canonical game, titles (official/canonical) and variants |
 | `get_game_variants` | `title_id`, `limit?`, `offset?` | all releases of the same canonical game (`variants[]`) |
 | `check_reregion` | `source_title_id`, `target_title_id`, `tested_game_version?` | `status` (`identical_version`/`confirmed`/`partial`/`unknown`/`incompatible`/`unsupported`), rule reason, compatibility record, `transfer_supported` and `native_transfer`/`actions` (native PS5 same-game cross-region pairs: `native_reregion_available`; blocked pairs: `compatibility_incompatible`/`compatibility_unsupported`; non-candidates: `not_a_native_reregion_candidate`) |
+| `export_save_compatibility_sync` | none | returns explicit local reports awaiting upload (`reports`) and `pending` count |
+| `apply_save_compatibility_sync` | `revision` (server revision), `accepted` (server-acknowledged reports), `entries` (community entries) | marks acknowledged reports clean, imports newer community entries into `compat.sqlite`, returns counts and pending count |
 | `set_save_compatibility` | `source_title_id`, `target_title_id`, `status`, optional `tested_game_version`, `edition`, `required_dlc`, `limitations`, `source`, `tested_at`, `user_confirmed`, `notes` | upserts a local test record in `/data/PS5SaveGuard/gamedb/compat.sqlite` |
 | `get_save_compatibilities` | `title_id?` | stored compatibility records (separate user DB) |
 | `reload_gamedb` | none | reopens the read-only database after replacing the file |
+| `install_gamedb_update` | none | validates `/data/PS5SaveGuard/gamedb/games.db.new` (SQLite quick check, required tables, schema version 1, non-empty version and counts), swaps it atomically into `games.db` keeping the old file as `games.db.bak`, reloads and returns `get_gamedb_info` data; on failure the old database is restored and `error.data.reason` identifies the step; `compat.sqlite` is never touched |
 | `clear_cover_cache` | none | removes files under `/data/PS5SaveGuard/covers` |
 
 `get_games` entries additionally carry `db_in_database`, `db_game_id`, `db_game_key`,
@@ -645,7 +661,22 @@ agent still runs; read methods return `available:false`/empty results and `get_g
 Compatibility status values: `identical_version`, `confirmed`, `partial`, `unknown`, `incompatible`,
 `unsupported`. A compatibility record is never created automatically as "confirmed"; only a local
 test/import can set it. `check_reregion` reports actual native transfer support for PS5
-same-game cross-region pairs, and blocks pairs stored as `incompatible`/`unsupported`.
+same-game cross-region pairs. A missing/`unknown` entry yields `status:"unknown"` with
+`transfer_supported:true` (GUI: yellow **Ungetestet**); only pairs explicitly stored as
+`incompatible`/`unsupported` are blocked. A missing database returns `available:false` with
+`reason_key:"database_unavailable"` (GUI: separate **Datenbank nicht verfügbar** state).
+The legacy local DIRT5 `incompatible`/`unsupported` rows are reset once by the compatibility
+migration `dirt5_legacy_incompatible_reset_0_11`, so that pair is untested again.
+
+Backup metadata contains `extra_mirrors` (additional successful target copies) and
+`mirror_errors` (failed intended targets with destination and error code); `mirror` remains the first
+successful copy. A fallback copy is marked with `"fallback_from":"<failed target>"`, but the error for
+the intended target stays in `mirror_errors`; a fallback never turns a failed target into full success.
+Backup job results include `partial`, each backup entry includes `partial`, `mirrors` and
+`failed_targets`. Backup jobs complete only when every intended target succeeded; otherwise they are
+marked `result.partial:true` (GUI: **Teilweise: Sicherung erstellt**). Partial backups are never
+used as a complete version for retention and never prune complete backups; verifying a partial
+backup also never runs retention.
 
 ## Native save services and Re-Region (Beta)
 

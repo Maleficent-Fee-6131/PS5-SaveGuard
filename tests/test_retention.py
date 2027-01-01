@@ -46,6 +46,18 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(removed, ["backup_000004", "backup_000005"])
         # only verified backups count
 
+    def test_partial_backups_never_count_or_displace_complete_versions(self):
+        complete_old = mk("backup_000001", BASE)
+        complete_new = mk("backup_000002", BASE + timedelta(days=2))
+        partial = mk("backup_000003", BASE + timedelta(days=1))
+        partial["mirror_errors"] = [{"destination": "usb", "error_code": "E001"}]
+        removed = select_removals([complete_old, partial, complete_new], 1, False, False)
+        self.assertEqual(removed, ["backup_000001"])
+        self.assertNotIn("backup_000003", removed)
+        # even with max_versions=2, a partial entry is not counted as one of the kept versions
+        removed2 = select_removals([complete_old, partial, complete_new], 2, False, False)
+        self.assertEqual(removed2, [])
+
     def test_no_verified_backups_means_no_removal(self):
         backups = [mk("backup_000001", BASE, status="corrupt"), mk("backup_000002", BASE, status="unverified")]
         self.assertEqual(select_removals(backups, 1, False, False), [])

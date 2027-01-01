@@ -34,6 +34,8 @@
 
 static pthread_mutex_t g_token_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_token[128];
+static volatile int g_restart_requested = 0;
+static int g_listen_fd = -1;
 
 static void token_load(void) {
     char *txt = NULL;
@@ -290,7 +292,7 @@ static void send_iso_now_health(int fd) {
     char body[300];
     snprintf(body, sizeof body,
              "{\"ok\":true,\"service\":\"PS5 SaveGuard\",\"version\":\"" SG_VERSION "\",\"api_version\":\"1.0\","
-             "\"mode\":\"console\",\"time\":\"%s\"}", ts);
+             "\"mode\":\"console\",\"pid\":%d,\"time\":\"%s\"}", (int)getpid(), ts);
     http_send_json(fd, 200, body);
 }
 
@@ -460,6 +462,22 @@ static void *connection_thread(void *arg) {
         send_iso_now_health(fd);
         goto out;
     }
+    if (strcmp(r.path, "/agent/restart") == 0) {
+        if (strcmp(r.method, "POST") != 0 || !peer_loopback) {
+            http_send_json(fd, strcmp(r.method, "POST") != 0 ? 405 : 403, "{\"ok\":false,\"error\":\"forbidden\"}");
+            goto out;
+        }
+        if (sg_engine_operation_active()) {
+            http_send_json(fd, 409, "{\"ok\":false,\"error\":\"operation_active\"}");
+            goto out;
+        }
+        sg_log_add("info", "agent_restart_requested", "Controlled agent restart requested by loopback installer", NULL);
+        http_send_json(fd, 200, "{\"ok\":true,\"restarting\":true}");
+        g_restart_requested = 1;
+        usleep(150 * 1000);
+        if (g_listen_fd >= 0) shutdown(g_listen_fd, SHUT_RDWR);
+        goto out;
+    }
 
     if (strcmp(r.path, "/api/pair") == 0) {
         if (strcmp(r.method, "POST") != 0) {
@@ -584,6 +602,7 @@ int main(void) {
         close(srv);
         return 1;
     }
+    g_listen_fd = srv;
     {
         char det[200], msg[220];
         snprintf(det, sizeof det, "{\"port\":%d,\"version\":\"" SG_VERSION "\"}", SG_AGENT_PORT);
@@ -596,6 +615,7 @@ int main(void) {
         struct sockaddr_in cli;
         socklen_t clen = sizeof cli;
         int cfd = accept(srv, (struct sockaddr *)&cli, &clen);
+        if (g_restart_requested) break;
         if (cfd < 0) {
             if (errno == EINTR) continue;
             SG_LOG("accept failed: %s\n", strerror(errno));
@@ -612,5 +632,7 @@ int main(void) {
         }
         pthread_attr_destroy(&attr);
     }
+    g_listen_fd = -1;
+    close(srv);
     return 0;
 }

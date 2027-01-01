@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS save_compatibility (
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    sync_dirty INTEGER NOT NULL DEFAULT 1,
+    sync_rev INTEGER NOT NULL DEFAULT 0,
     UNIQUE (source_title_id, target_title_id, source_platform, target_platform, tested_game_version)
 );
 CREATE INDEX IF NOT EXISTS idx_compat_source ON save_compatibility(source_title_id);
 CREATE INDEX IF NOT EXISTS idx_compat_target ON save_compatibility(target_title_id);
+CREATE TABLE IF NOT EXISTS compat_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);

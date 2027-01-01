@@ -109,7 +109,7 @@ Third GUI audit round (SaveGuard-Audit-ef2b958c.zip, 30 work points / 48 special
 0.8.1 Beta and persistent feedback:
 - Re-Region is labelled Beta; About shows a focusable Re-Region Beta note.
 - Post-port feedback is persisted in saveguard-last-port.json and reopened on the next SaveGuard start. Confirmed/Did not work write explicit user reports to compat.sqlite; Not tested in game (default focus) clears the prompt without writing a compatibility claim. Failed writes keep the pending question.
-- Tested games: Stray EU PPSA02101 -> US PPSA02100; Need for Speed Unbound EU PPSA01717 -> US PPSA01716; GTA VI PPSA01547 -> PPSA38500. DIRT5 remains incompatible; Sackboy only technically tested. See docs/reregion-tested-games.md.
+- Tested games: Stray EU PPSA02101 -> US PPSA02100; Need for Speed Unbound EU PPSA01717 -> US PPSA01716; GTA VI PPSA01547 -> PPSA38500. DIRT5 is untested again after the 0.11 compatibility migration (no blanket block); Sackboy only technically tested. See docs/reregion-tested-games.md.
 - Tests: 44 GUI groups + 37 probes + 48 special cases on A and C; Python 122 tests (121 OK, 1 skipped).
 - Image SHA-256 84765727702f8346bf6f6f7e3723db3c8559f30c320244ca7d98107f888a30b3, CRC32 86a88c4b, slack A 3781 / C 3748 bytes; installer aafff632... 15,041,776 B; agent 0.8.1 eac939f7... 5,082,056 B.
 - Earlier unanswered transfers are stored in the flat earlier array. Only the current record can be rolled back. Local retries do not repeat compatibility RPCs. See V0.9.0_REPORT.md for PS5 test coverage.
@@ -128,3 +128,9 @@ Third GUI audit round (SaveGuard-Audit-ef2b958c.zip, 30 work points / 48 special
 - Tests: 44 GUI groups + 37 probes + 48 special cases on A and C; Python 122 tests (121 OK, 1 skipped).
 - Image SHA-256 3014952cb075844e8b8cc25cb009c4b5b3a8188d88b64da7972bf1408ccbcd29, CRC32 716ed182, slack A 3075 / C 3042 bytes; installer 8c213a82... 15,041,776 B; agent 0.9.1 226a0451... 5,082,056 B.
 - See V0.9.1_REPORT.md.
+
+
+0.10.0 release (01.01.2027):
+- Various UI bug fixes: deterministic controller/focus navigation (top-bar Down, Games/Re-Region first-item focus, Suchen Up/Down, L2/R2-only categories, Overview row/column stepping), compact search panels with Suchen / Suche beenden and Circle-close, automatic backup loading with localized wait text and no refresh button, visible information-only storage cards (X does nothing), page scroll to the bottom, and Settings without the extra Pause/Resume button.
+- Batch backups (Alle sichern) no longer show repeated system toasts; single, automatic and restore-safety backups keep notifications.
+- Release artifacts: GUI image SHA-256 b28fe6e48da2b5f46d752411f11627c09017a57b94e28d29d26bbfb0c736f8dd, CRC32 43e0bd4a, slack A 197 / C 163 bytes; installer 114b3f051e8ed5929ebd6349d48c9461ca317ee4f979728a5618dc8476d5927c (15,074,696 B); agent 0.10.0 fec259c34b4cf131f2dbad7b3abcef80743f9e1ddc0dfcb76a13393879fe21a5 (5,099,608 B).

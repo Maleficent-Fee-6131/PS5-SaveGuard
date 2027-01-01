@@ -1,5 +1,10 @@
 # Version history
 
+## 0.10.0 - 2027-01-01
+
+- Various UI bug fixes
+- Batch backups (`Alle sichern`) no longer show repeated system toasts; single, automatic and restore-safety backups keep their notifications
+
 ## 0.9.1 - 2027-01-01
 
 **The overview now shows whether automatic backup is really active – and on which drive.**

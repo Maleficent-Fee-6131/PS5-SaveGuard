@@ -21,6 +21,8 @@ if (!r) return "";
 if (r === "native_reregion_available") return t("Portierung verfügbar (Beta)");
 if (r === "compatibility_incompatible") return t("Dieses Spielpaar ist als inkompatibel markiert und blockiert.");
 if (r === "not_a_native_reregion_candidate" || r === "compatibility_unsupported") return t("Dieses Spielpaar ist für die Portierung nicht geeignet.");
+if (r === "database_unavailable") return t("Datenbank nicht verfügbar");
+if (r === "title_not_in_database") return t("Ungetestet");
 if (r.indexOf("target_save_exists") === 0 || r.indexOf("target_save_db_row_exists") === 0) return t("Für das Ziel existiert bereits ein Spielstand. Bitte Überschreiben bestätigen.");
 if (r === "target_game_running") return t("Das Zielspiel läuft gerade und muss zuerst geschlossen werden.");
 if (r.indexOf("reregion_pair_rejected:compatibility_") === 0) return t("Dieses Spielpaar ist als inkompatibel markiert und blockiert.");
@@ -49,6 +51,29 @@ if (fs.readFile(p + ".tmp") !== s) throw Error();
 fs.rename(p + ".tmp", p);
 if (fs.readFile(p) !== s) throw Error();
 };
+var compatSyncHttp = async (url, payload, timeoutMs) => {
+var id = host().network.request(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "SaveGuard/" + APP_VERSION }, body: JSON.stringify(payload), maxBytes: 2 * 1024 * 1024 });
+var task = networkTask(id, "Http.request");
+var timer = null;
+try {
+var limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), timeoutMs || 20000); });
+return await Promise.race([task.done, limit]);
+} catch (e) { task.cancel(); throw e; }
+finally { clearTimeout(timer); }
+};
+var GDB_BASE_URL = "https://raw.githubusercontent.com/Maleficent-Fee-6131/PS5-SaveGuard/main/gamedb/";
+var GDB_MANIFEST_URL = GDB_BASE_URL + "gamedb_manifest.json";
+var GDB_DIR = "/data/PS5SaveGuard/gamedb";
+var GDB_STAGE = GDB_DIR + "/games.db.new";
+var reCompatInfo = (c) => {
+if (!c) return { state: "loading", canPort: false, tone: "normal" };
+if (c.available === false || c.reason_key === "database_unavailable" || c.native_transfer?.reason_key === "database_unavailable") return { state: "unavailable", canPort: false, tone: "warning" };
+if (c.status === "error") return { state: "error", canPort: false, tone: "danger" };
+if (c.status === "incompatible" || c.status === "unsupported") return { state: "unsupported", canPort: false, tone: "danger" };
+if (c.transfer_supported && c.native_transfer?.supported !== false) return { state: c.status === "confirmed" ? "supported" : "unknown", canPort: true, tone: c.status === "confirmed" ? "accent" : "warning" };
+return { state: "unknown", canPort: false, tone: "warning" };
+};
+var reCompatLabel = (st, t) => st === "supported" ? t("Unterstützt") : st === "unsupported" ? t("Nicht unterstützt") : st === "unavailable" ? t("Datenbank nicht verfügbar") : st === "error" ? t("Prüfung fehlgeschlagen") : st === "loading" ? t("Wird geprüft …") : t("Ungetestet");
 var buildReRegionGroups = (games) => {
 const list = (games || []).filter((g) => g && g.is_game !== false);
 const byConcept = new Map(), byKey = new Map();
@@ -171,7 +196,7 @@ return s.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
 var trimWords = (s, n) => { s = String(s || ""); if (s.length <= n) return s; const cut = s.slice(0, n); const sp = cut.lastIndexOf(" "); return (sp > n * 0.5 ? cut.slice(0, sp) : cut) + " …"; };
 var toneColor = (tone, size) => tone === "danger" ? "#FF9BA7" : tone === "warning" ? "#FFD27A" : tone === "accent" || tone === "success" ? "#74ECDC" : size === "hint" ? "#A4B1CA" : "#fff";
 Tx = ({ children, tone = "normal", size = "body", lines }) => (0, import_jsx_runtime.jsx)(Text2, { numberOfLines: lines, style: size === "hero" ? { fontFamily: "Inter-Regular", fontSize: ~57~, color: toneColor(tone, "hero"), flexShrink: 1 } : size === "section" ? { fontFamily: "Inter-Regular", fontSize: ~38~, color: toneColor(tone, "section"), flexShrink: 1 } : size === "metric" ? { fontFamily: "Inter-Regular", fontSize: ~54~, color: toneColor(tone, "metric") } : size === "hint" ? { fontFamily: "Inter-Regular", fontSize: ~23~, color: toneColor(tone, "hint"), flexShrink: 1 } : { fontFamily: "Inter-Regular", fontSize: ~29~, color: toneColor(tone, "body"), flexShrink: 1 }, children });
-Button2 = ({ title, action, active = false, autoFocus = false, focusKey, nextFocusDown, nextFocusUp, nextFocusLeft, nextFocusRight, disabled = false }) => (0, import_jsx_runtime.jsx)(motion.View, { autoFocus, focusKey, nextFocusDown, nextFocusUp, nextFocusLeft, nextFocusRight, onPress: disabled ? void 0 : action, focusable: !disabled, whileFocus: disabled ? void 0 : lift, whilePress: disabled ? void 0 : press, transition: focusTransition, style: (st) => { const base = { borderRadius: ~18~, paddingHorizontal: ~30~, paddingVertical: ~18~, backgroundColor: active ? "#1B2740" : "#171D30", borderWidth: 3, borderColor: active ? "#2F8F86" : "#323A50", opacity: disabled ? 0.45 : 1 }; return !disabled && st.focused ? [base, { backgroundColor: active ? "#24375A" : "#283950", borderColor: "#FFFFFF" }] : base; }, children: (0, import_jsx_runtime.jsx)(Tx, { tone: active ? "accent" : "normal", children: (active ? "✓ " : "") + title }) });
+Button2 = ({ title, action, active = false, autoFocus = false, focusKey, nextFocusDown, nextFocusUp, nextFocusLeft, nextFocusRight, disabled = false }) => (0, import_jsx_runtime.jsx)(motion.View, { autoFocus, focusKey, nextFocusDown, nextFocusUp, nextFocusLeft, nextFocusRight, onPress: disabled ? void 0 : action, focusable: !disabled, whileFocus: disabled ? void 0 : lift, whilePress: disabled ? void 0 : press, transition: focusTransition, style: (st) => { const base = { borderRadius: ~18~, paddingHorizontal: ~30~, paddingVertical: ~18~, backgroundColor: active ? "#1B2740" : "#171D30", borderWidth: 3, borderColor: active ? "#2F8F86" : "#323A50", opacity: disabled ? 0.45 : 1 }; return !disabled && st.focused ? [base, { backgroundColor: active ? "#24375A" : "#283950", borderColor: "#FFFFFF" }] : base; }, children: (0, import_jsx_runtime.jsx)(Tx, { tone: active ? "accent" : "normal", children: (active && String(title).indexOf("[x]") !== 0 ? "✓ " : "") + title }) });
 DangerButton = ({ title, action, autoFocus = false, focusKey, nextFocusDown }) => (0, import_jsx_runtime.jsx)(motion.View, { autoFocus, focusKey, nextFocusDown, onPress: action, whileFocus: lift, whilePress: press, transition: focusTransition, style: (st) => [{ borderRadius: ~18~, paddingHorizontal: ~30~, paddingVertical: ~18~, backgroundColor: "#2A1620", borderWidth: 3, borderColor: "#FF9BA7" }, st.focused ? { backgroundColor: "#3A1C28", borderColor: "#FFFFFF" } : null], children: (0, import_jsx_runtime.jsx)(Tx, { tone: "danger", children: title }) });
 Row3 = ({ label, value, action, focusKey, disabled = false, selected = false }) => (0, import_jsx_runtime.jsxs)(motion.View, { focusKey, onPress: disabled ? void 0 : action, focusable: !disabled, whileFocus: disabled ? void 0 : lift, transition: focusTransition, style: (st) => [{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderRadius: ~18~, borderWidth: 3, borderColor: "#323A50", backgroundColor: "#171D30", paddingHorizontal: ~30~, paddingVertical: ~18~, gap: ~18~, opacity: disabled ? 0.55 : 1 }, !disabled && st.focused ? { borderColor: "#FFFFFF", backgroundColor: "#283950" } : null], children: [
 (0, import_jsx_runtime.jsx)(View2, { style: { flex: 1, minWidth: 0 }, children: (0, import_jsx_runtime.jsx)(Tx, { children: label }) }),
@@ -189,13 +214,14 @@ NumericSetting = ({ label, value, min, max, edit, change, unit = "", disabled = 
 (disabled || value >= max) ? (0, import_jsx_runtime.jsx)(DimButton, { title: "+10" }) : (0, import_jsx_runtime.jsx)(Button2, { title: "+10", action: () => change(Math.min(max, value + 10)) })
 ] })
 ] });
-StorageCard = ({ id, label, storage, t, bytes, primary, fallback, loading, onOpen }) => {
+StorageCard = ({ id, label, storage, t, bytes, primary, fallback, loading, nextFocusUp, nextFocusDown, nextFocusLeft, nextFocusRight }) => {
 const fraction = storage && storage.available && Number.isFinite(storage.total_bytes) && storage.total_bytes > 0 && Number.isFinite(storage.free_bytes) ? Math.max(0, Math.min(1, 1 - storage.free_bytes / storage.total_bytes)) : null;
 const ok = !!(storage && storage.available), writable = !!(storage && storage.writable);
-const status = loading ? t("Lädt …") : !storage ? t("Unbekannt") : !ok ? t("Nicht angeschlossen") : !writable ? t("Nur lesbar") : t("Verbunden");
+const status = loading ? t("Lädt …") : !storage ? t("Unbekannt") : !ok ? t("Nicht angeschlossen") : !writable ? t("Nur lesbar") : fraction === null ? t("Unbekannt") : t("Verbunden");
 const role = primary ? t("Primärziel") : fallback ? t("Ersatzziel") : "";
-const used = ok && Number.isFinite(storage.total_bytes) && Number.isFinite(storage.free_bytes) ? Math.max(0, storage.total_bytes - storage.free_bytes) : 0;
-return (0, import_jsx_runtime.jsxs)(motion.View, { focusKey: "storage_" + id, onPress: onOpen || (() => {}), whileFocus: lift, transition: focusTransition, style: (st) => [{ flex: 1, borderRadius: ~24~, backgroundColor: "#171D30", borderWidth: 3, borderColor: primary ? "#74ECDC" : fallback ? "#FFD27A" : "#323A50", padding: ~24~, gap: ~12~ }, st.focused ? { borderColor: "#FFFFFF" } : null], children: [
+const used = fraction !== null ? Math.max(0, storage.total_bytes - storage.free_bytes) : 0;
+const pct = fraction !== null ? Math.round(fraction * 100) : null;
+return (0, import_jsx_runtime.jsxs)(motion.View, { focusKey: "storage_" + id, nextFocusUp, nextFocusDown, nextFocusLeft, nextFocusRight, style: (st) => [{ flex: 1, borderRadius: ~24~, backgroundColor: "#171D30", borderWidth: 3, borderColor: primary ? "#74ECDC" : fallback ? "#FFD27A" : "#323A50", padding: ~24~, gap: ~12~ }, st.focused ? { borderColor: "#FFFFFF" } : null], children: [
 (0, import_jsx_runtime.jsxs)(View2, { style: { flexDirection: "row", alignItems: "center", gap: ~18~ }, children: [
 (0, import_jsx_runtime.jsx)(View2, { style: { width: ~48~, height: ~30~, borderRadius: ~9~, backgroundColor: "#111525", borderWidth: 3, borderColor: "#72829D", justifyContent: "flex-end", padding: ~6~ }, children: (0, import_jsx_runtime.jsx)(View2, { style: ok ? { width: ~12~, height: ~6~, borderRadius: 14999, backgroundColor: "#74ECDC" } : { width: ~12~, height: ~6~, borderRadius: 14999, backgroundColor: "#FF9BA7" } }) }),
 (0, import_jsx_runtime.jsx)(View2, { style: { flex: 1, minWidth: 0 }, children: (0, import_jsx_runtime.jsx)(Tx, { children: label }) })
@@ -203,7 +229,7 @@ return (0, import_jsx_runtime.jsxs)(motion.View, { focusKey: "storage_" + id, on
 (0, import_jsx_runtime.jsx)(Tx, { tone: !storage || loading ? "normal" : ok ? (writable ? "accent" : "warning") : "danger", size: "hint", children: status }),
 role ? (0, import_jsx_runtime.jsx)(Tx, { tone: primary ? "accent" : "warning", size: "hint", children: role }) : null,
 (0, import_jsx_runtime.jsx)(View2, { style: { height: ~12~, borderRadius: 14999, backgroundColor: "#111525", overflow: "hidden" }, children: (0, import_jsx_runtime.jsx)(View2, { style: [{ height: ~12~, borderRadius: 14999, backgroundColor: fraction === null ? "#323A50" : fraction > 0.9 ? "#FF9BA7" : "#A4A6FF" }, { width: `${(fraction ?? 0) * 100}%` }] }) }),
-!loading && ok ? (0, import_jsx_runtime.jsx)(Tx, { size: "hint", children: [t("Belegt"), ": ", bytes(used), " / ", bytes(storage.total_bytes), " · ", t("Frei"), ": ", bytes(storage.free_bytes)] }) : null
+!loading && ok && fraction !== null ? (0, import_jsx_runtime.jsx)(Tx, { size: "hint", children: [t("Belegt"), ": ", bytes(used), " / ", bytes(storage.total_bytes), " (", pct, " %) · ", t("Frei"), ": ", bytes(storage.free_bytes)] }) : null
 ] });
 };
 MetricCard = ({ label, value, info }) => (0, import_jsx_runtime.jsxs)(View2, { style: { flex: 1, borderRadius: ~24~, borderWidth: 2, borderColor: "#323A50", padding: ~24~, gap: ~12~, backgroundGradient: { type: "linear", to: "bottom right", stops: [{ color: "#202B40", offset: 0 }, { color: "#171D30", offset: 1 }] } }, children: [
@@ -223,7 +249,7 @@ return (0, import_jsx_runtime.jsxs)(View2, { style: { ...box, backgroundColor: "
 (0, import_jsx_runtime.jsx)(Tx, { size: "hint", children: String((game && game.platform) || "PS5") })
 ] });
 };
-GameCard = ({ g, base, token, open, t, bytes, onFocus }) => (0, import_jsx_runtime.jsxs)(motion.View, { onPress: open, onFocus, whileFocus: lift, whilePress: press, transition: focusTransition, style: (st) => [{ width: ~584~, flexDirection: "row", alignItems: "flex-start", gap: ~18~, borderRadius: ~24~, backgroundColor: "#171D30", borderWidth: 3, borderColor: "#323A50", padding: ~18~ }, st.focused ? { borderColor: "#FFFFFF", backgroundColor: "#283950" } : null], children: [
+GameCard = ({ g, base, token, open, t, bytes, onFocus, focusKey, nextFocusUp }) => (0, import_jsx_runtime.jsxs)(motion.View, { focusKey, nextFocusUp, onPress: open, onFocus, whileFocus: lift, whilePress: press, transition: focusTransition, style: (st) => [{ width: ~584~, flexDirection: "row", alignItems: "flex-start", gap: ~18~, borderRadius: ~24~, backgroundColor: "#171D30", borderWidth: 3, borderColor: "#323A50", padding: ~18~ }, st.focused ? { borderColor: "#FFFFFF", backgroundColor: "#283950" } : null], children: [
 (0, import_jsx_runtime.jsx)(GameIcon, { large: true, game: g, base, token }),
 (0, import_jsx_runtime.jsxs)(View2, { style: { flex: 1, minWidth: 0, gap: ~8~ }, children: [
 (0, import_jsx_runtime.jsx)(Text2, { numberOfLines: 2, style: { fontFamily: "Inter-Regular", fontSize: ~29~, color: "#fff", flexShrink: 1 }, children: g.name }),
@@ -259,7 +285,7 @@ NavButton = ({ title, action, active, focusKey, nextFocusDown }) => (0, import_j
 (0, import_jsx_runtime.jsx)(Text2, { numberOfLines: 2, style: { fontFamily: "Inter-Regular", fontSize: ~25~, color: active ? "#74ECDC" : "#fff", textAlign: "center", flexShrink: 1 }, children: title }),
 (0, import_jsx_runtime.jsx)(View2, { style: { height: ~6~, borderRadius: 14999, backgroundColor: active ? "#74ECDC" : "transparent" } })
 ] });
-SubTab = ({ title, active, action, focusKey }) => (0, import_jsx_runtime.jsxs)(motion.View, { onPress: action, focusKey, whileFocus: lift, whilePress: press, transition: focusTransition, style: (st) => { const base = { flex: 1, minWidth: 0, borderRadius: ~18~, paddingHorizontal: ~14~, paddingVertical: ~10~, gap: ~8~, backgroundColor: active ? "#1B2740" : "#111525", borderWidth: 3, borderColor: active ? "#2F8F86" : "#323A50" }; return active ? [base, st.focused ? { backgroundColor: "#24375A", borderColor: "#FFFFFF" } : null] : [base, st.focused ? { backgroundColor: "#283950", borderColor: "#FFFFFF" } : null]; }, children: [
+SubTab = ({ title, active }) => (0, import_jsx_runtime.jsxs)(View2, { style: [{ flex: 1, minWidth: 0, borderRadius: ~18~, paddingHorizontal: ~14~, paddingVertical: ~10~, gap: ~8~, backgroundColor: active ? "#1B2740" : "#111525", borderWidth: 3, borderColor: active ? "#2F8F86" : "#323A50" }], children: [
 (0, import_jsx_runtime.jsx)(Text2, { numberOfLines: 2, style: { fontFamily: "Inter-Regular", fontSize: ~25~, color: active ? "#74ECDC" : "#fff", textAlign: "center", flexShrink: 1 }, children: title }),
 (0, import_jsx_runtime.jsx)(View2, { style: { height: ~6~, borderRadius: 14999, backgroundColor: active ? "#74ECDC" : "transparent" } })
 ] });
@@ -521,10 +547,9 @@ return (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 sel.saves.map((s, idx) => {
 const k = s.title_id + "|" + inst.title_id;
 const c = reChecks[k];
-const ok = !!(c && c.transfer_supported && c.native_transfer?.supported !== false);
-const failed = !!(c && c.status === "error");
-const tone = !c ? "normal" : failed || !ok || c.status === "incompatible" || c.status === "unsupported" ? "danger" : c.status === "confirmed" ? "accent" : "normal";
-const statusText = !c ? t("Wird geprüft …") : failed ? (t("Prüfung fehlgeschlagen") + " · " + reasonLabel(c.reason_key, t)) : ok ? (compatLabel(c.status, t) + (c.status === "unknown" ? " · " + t("Nicht im Spiel getestet") : "")) : (t("Nicht unterstützt") + (c.status === "incompatible" ? " · " + compatLabel(c.status, t) : ""));
+const ri = reCompatInfo(c);
+const tone = ri.tone;
+const statusText = reCompatLabel(ri.state, t) + (ri.state === "unsupported" && c && (c.native_transfer?.reason_key || c.reason_key) ? " · " + reasonLabel(c.native_transfer?.reason_key || c.reason_key, t) : "");
 const backup = s.last_backup_id ? { backup_id: s.last_backup_id, title_id: s.title_id, game_name: s.name, user_id: s.user_id, platform: s.platform } : null;
 return (0, import_jsx_runtime.jsxs)(Panel, { children: [
 (0, import_jsx_runtime.jsxs)(Tx, { children: [t("Herkunftsregion"), ": ", regionName(s.region), " · ", t("Title-ID"), ": ", s.title_id, s.user_id ? " · " + s.user_id : ""] }),
@@ -966,6 +991,23 @@ EXTRA_TR["Hat der Spielstand im Zielspiel funktioniert?"] = ["Did the save work 
 EXTRA_TR["Inaktiv"] = ["Inactive", "Inactive", "Inactiva", "Inattiva", "Inativa", "Inactief", "Nieaktywna", "Etkin değil", "Неактивно"]
 EXTRA_TR["Aktiv ({0})"] = ["Active ({0})", "Active ({0})", "Activa ({0})", "Attiva ({0})", "Ativa ({0})", "Actief ({0})", "Aktywna ({0})", "Etkin ({0})", "Активно ({0})"]
 EXTRA_TR["Inaktiv ({0} nicht vorhanden)"] = ["Inactive ({0} not available)", "Inactive ({0} non détecté)", "Inactiva ({0} no disponible)", "Inattiva ({0} non presente)", "Inativa ({0} não disponível)", "Inactief ({0} niet aanwezig)", "Nieaktywna ({0} niedostępny)", "Etkin değil ({0} yok)", "Неактивно ({0} не найден)"]
+EXTRA_TR["Speicherziele prüfen"] = ["Check storage targets", "Vérifier les cibles de stockage", "Comprobar destinos de almacenamiento", "Controlla destinazioni di archiviazione", "Verificar destinos de armazenamento", "Opslagdoelen controleren", "Sprawdź nośniki docelowe", "Depolama hedeflerini kontrol et", "Проверить целевые хранилища"]
+EXTRA_TR["Speicherziele"] = ["Storage targets", "Cibles de stockage", "Destinos de almacenamiento", "Destinazioni di archiviazione", "Destinos de armazenamento", "Opslagdoelen", "Nośniki docelowe", "Depolama hedefleri", "Целевые хранилища"]
+EXTRA_TR["Mindestens ein Speicherziel auswählen."] = ["Select at least one storage target.", "Sélectionnez au moins une cible de stockage.", "Selecciona al menos un destino de almacenamiento.", "Seleziona almeno una destinazione di archiviazione.", "Selecione pelo menos um destino de armazenamento.", "Selecteer minstens één opslagdoel.", "Wybierz co najmniej jeden nośnik docelowy.", "En az bir depolama hedefi seçin.", "Выберите хотя бы одно целевое хранилище."]
+EXTRA_TR["Datenbank aktualisieren"] = ["Update database", "Mettre à jour la base de données", "Actualizar base de datos", "Aggiorna database", "Atualizar banco de dados", "Database bijwerken", "Zaktualizuj bazę danych", "Veritabanını güncelle", "Обновить базу данных"]
+EXTRA_TR["Datenbank aktualisiert"] = ["Database updated", "Base de données mise à jour", "Base de datos actualizada", "Database aggiornato", "Banco de dados atualizado", "Database bijgewerkt", "Baza danych zaktualizowana", "Veritabanı güncellendi", "База данных обновлена"]
+EXTRA_TR["Datenbank ist aktuell"] = ["Database is up to date", "La base de données est à jour", "La base de datos está actualizada", "Il database è aggiornato", "O banco de dados está atualizado", "Database is up-to-date", "Baza danych jest aktualna", "Veritabanı güncel", "База данных актуальна"]
+EXTRA_TR["Datenbank konnte nicht aktualisiert werden"] = ["Database could not be updated", "Impossible de mettre à jour la base de données", "No se pudo actualizar la base de datos", "Impossibile aggiornare il database", "Não foi possível atualizar o banco de dados", "Database kon niet worden bijgewerkt", "Nie udało się zaktualizować bazy danych", "Veritabanı güncellenemedi", "Не удалось обновить базу данных"]
+EXTRA_TR["Suchen"] = ["Search", "Rechercher", "Buscar", "Cerca", "Procurar", "Zoeken", "Szukaj", "Ara", "Искать"]
+EXTRA_TR["Suche beenden"] = ["End search", "Terminer la recherche", "Finalizar búsqueda", "Termina ricerca", "Terminar pesquisa", "Zoeken beëindigen", "Zakończ wyszukiwanie", "Aramayı bitir", "Завершить поиск"]
+EXTRA_TR["Sicherungen werden geladen, bitte warten"] = ["Loading backups, please wait", "Chargement des sauvegardes, veuillez patienter", "Cargando copias, espera por favor", "Caricamento backup, attendere", "A carregar backups, aguarde", "Back-ups laden, even geduld", "Wczytywanie kopii, poczekaj", "Yedekler yükleniyor, lütfen bekleyin", "Загрузка копий, подождите"]
+EXTRA_TR["Bitte erst alle Spielstände vollständig sichern."] = ["Please back up all saves completely first.", "Sauvegardez d'abord toutes les sauvegardes.", "Primero guarda todas las partidas por completo.", "Prima salva tutti i salvataggi per intero.", "Primeiro guarde todos os saves por completo.", "Maak eerst een volledige back-up van alle saves.", "Najpierw zapisz wszystkie zapisy w całości.", "Önce tüm kayıtları tamamen yedekleyin.", "Сначала полностью сохраните все сохранения."]
+EXTRA_TR["Kopien reparieren"] = ["Repair copies", "Réparer copies", "Reparar copias", "Ripara copie", "Reparar cópias", "Kopieen herstellen", "Napraw kopie", "Kopyaları onar", "Починить копии"]
+EXTRA_TR["Datenbank nicht verfügbar"] = ["Database not available", "Base de données indisponible", "Base de datos no disponible", "Database non disponibile", "Banco de dados indisponível", "Database niet beschikbaar", "Baza danych niedostępna", "Veritabanı kullanılamıyor", "База данных недоступна"]
+EXTRA_TR["Ungetestet"] = ["Untested", "Non testé", "No probado", "Non testato", "Não testado", "Niet getest", "Niesprawdzone", "Test edilmedi", "Не проверено"]
+EXTRA_TR["Unterstützt"] = ["Supported", "Pris en charge", "Compatible", "Supportato", "Compatível", "Ondersteund", "Obsługiwane", "Destekleniyor", "Поддерживается"]
+EXTRA_TR["Die Datenbankdatei ist ungültig. Die bisherige Datenbank bleibt erhalten."] = ["The database file is invalid. The previous database is kept.", "Le fichier de base de données est invalide. La base précédente est conservée.", "El archivo de base de datos no es válido. Se conserva la base anterior.", "Il file del database non è valido. Il database precedente viene conservato.", "O arquivo do banco de dados é inválido. O banco de dados anterior é mantido.", "Het databasebestand is ongeldig. De vorige database blijft behouden.", "Plik bazy danych jest nieprawidłowy. Poprzednia baza danych zostaje zachowana.", "Veritabanı dosyası geçersiz. Önceki veritabanı korunur.", "Файл базы данных недействителен. Предыдущая база данных сохранена."]
+EXTRA_TR["Die Datenbank konnte nicht ersetzt werden. Die bisherige Datenbank bleibt erhalten."] = ["The database could not be replaced. The previous database is kept.", "La base de données n'a pas pu être remplacée. La base précédente est conservée.", "No se pudo reemplazar la base de datos. Se conserva la base anterior.", "Non è stato possibile sostituire il database. Il database precedente viene conservato.", "Não foi possível substituir o banco de dados. O banco de dados anterior é mantido.", "De database kon niet worden vervangen. De vorige database blijft behouden.", "Nie udało się zastąpić bazy danych. Poprzednia baza danych zostaje zachowana.", "Veritabanı değiştirilemedi. Önceki veritabanı korunur.", "Не удалось заменить базу данных. Предыдущая база данных сохранена."]
 TR_JS = 'var EXTRA_TR = ' + json.dumps(EXTRA_TR, ensure_ascii=False, separators=(',', ':')) + ';\nfor (var __k in EXTRA_TR) { if (!translations[__k]) translations[__k] = EXTRA_TR[__k]; }\n'
 
 
@@ -983,6 +1025,13 @@ const integrity2 = (s) => t(integrity(s));
 const yes = (v) => t(rawYes(v));
 const destination2 = (s) => t(destination(s));
 const cleanError = (e) => { let s = e && e.message ? String(e.message) : errorText(e); s = s.replace(/^-?\d+:\s*/, ""); return messageText(s); };
+const jobText2 = (job) => {
+if (job && job.state === "completed" && job.operation === "backup" && job.result && job.result.partial) {
+const n = (job.result.backups || []).reduce((a, b) => a + ((b.failed_targets && b.failed_targets.length) || 0), 0);
+return t("Teilweise") + ": " + t("Sicherung erstellt") + (n ? " · " + t("{0} fehlgeschlagen", n) : "");
+}
+return jobText(job);
+};
 const frame2 = (p) => p;
 const versionSame = (a, b) => !!(a && b) && a.backup_id === b.backup_id && a.title_id === b.title_id && a.user_id === b.user_id && a.created_at === b.created_at && Number(a.size_bytes) === Number(b.size_bytes) && String(a.checksum || "") === String(b.checksum || "");
 const provenExternal = (b) => {
@@ -1025,7 +1074,7 @@ const [reStale, setReStale] = (0, import_react24.useState)(false);
 const [logDropped, setLogDropped] = (0, import_react24.useState)(0);
 const [gameProfileMenu, setGameProfileMenu] = (0, import_react24.useState)(false);
 const [stopRequested, setStopRequested] = (0, import_react24.useState)(false);
-const [reduceMotion, setReduceMotion] = (0, import_react24.useState)(() => { try { return JSON.parse(FileSystem.readFile(FileSystem.dataDir + "/saveguard-motion.json")).reduceMotion === true; } catch (e) { return false; } });
+const [reduceMotion, setReduceMotion] = (0, import_react24.useState)(false);
 try { lift.y = reduceMotion ? 0 : -3; press.y = reduceMotion ? 0 : 1; focusTransition.duration = reduceMotion ? 0 : 0.14; } catch (e) {}
 const [deleteReport, setDeleteReport] = (0, import_react24.useState)(null);
 const [deleteReportPage, setDeleteReportPage] = (0, import_react24.useState)(0);
@@ -1034,6 +1083,9 @@ const [batchReportPage, setBatchReportPage] = (0, import_react24.useState)(0);
 const [deleteSaveReport, setDeleteSaveReport] = (0, import_react24.useState)(null);
 const [gdb, setGdb] = (0, import_react24.useState)({ info: null, infoLoading: false, infoError: "" });
 const gdbRef = (0, import_react24.useRef)(gdb); gdbRef.current = gdb;
+const compatSyncBusy = (0, import_react24.useRef)(false);
+const compatSyncAgain = (0, import_react24.useRef)(false);
+const gdbUpdateRef = (0, import_react24.useRef)(false);
 const [port, setPort] = (0, import_react24.useState)(null);
 const portRef = (0, import_react24.useRef)(port); portRef.current = port;
 const [portHidden, setPortHidden] = (0, import_react24.useState)(false);
@@ -1076,7 +1128,7 @@ const [logPending, setLogPending] = (0, import_react24.useState)([]);
 const [planBusy, setPlanBusy] = (0, import_react24.useState)(false);
 const [showFullRelease, setShowFullRelease] = (0, import_react24.useState)(false);
 const [gameOrigin, setGameOrigin] = (0, import_react24.useState)(null);
-const emptyFilters = () => ({ b: { q: "", mode: "all", target: "all", sort: "date" }, g: { q: "", sort: "name" } });
+const emptyFilters = () => ({ b: { q: "", mode: "all", target: "all", sort: "date" }, g: { q: "", sort: "name" }, r: { q: "", sort: "name" } });
 const [filters, setFilters] = (0, import_react24.useState)(emptyFilters);
 const [filterOpen, setFilterOpen] = (0, import_react24.useState)("");
 // refs
@@ -1087,7 +1139,7 @@ filter.current = { key: viewKey, game: gameId ? { title_id: gameId } : null, pro
 const setSafe = (fn) => { if (mounted.current) fn(); };
 const portReq = (0, import_react24.useRef)(0), reChecksEpoch = (0, import_react24.useRef)(0), reLoadingRef = (0, import_react24.useRef)(false), logPendingRef = (0, import_react24.useRef)([]), gdbReq = (0, import_react24.useRef)(0), queuedAny = (0, import_react24.useRef)(false), lastListKey = (0, import_react24.useRef)('');
 const focusAfterRef = (0, import_react24.useRef)(null), gameReturnRef = (0, import_react24.useRef)(null), backupReturnRef = (0, import_react24.useRef)(null), reReturnRef = (0, import_react24.useRef)(null), offeredVersionRef = (0, import_react24.useRef)(null), pendingOfferRef = (0, import_react24.useRef)(null), lastAutoUrl = (0, import_react24.useRef)(null);
-const lastGlobalKey = (0, import_react24.useRef)(''), restoreReq = (0, import_react24.useRef)(0), logDroppedRef = (0, import_react24.useRef)(0), bgRefNext = (0, import_react24.useRef)(1), reNeedAllRef = (0, import_react24.useRef)(false), lastActErrorRef = (0, import_react24.useRef)(''), cfgLastPatchRef = (0, import_react24.useRef)(null), focusTimerRef = (0, import_react24.useRef)(null), focusGenRef = (0, import_react24.useRef)(0), confirmTriggerRef = (0, import_react24.useRef)(''), prevSettingsMenuRef = (0, import_react24.useRef)(null), prevGameListRef = (0, import_react24.useRef)({ tab: 0, subTab: 0, had: false }), autoPendingRef = (0, import_react24.useRef)(false), pendingAutoRef = (0, import_react24.useRef)(null), reCheckSeq = (0, import_react24.useRef)(0), reInFlightRef = (0, import_react24.useRef)({}), pageAnimTabRef = (0, import_react24.useRef)(-1), settingsBackRef = (0, import_react24.useRef)(''), noteDraftsRef = (0, import_react24.useRef)({}), prevCustomSigRef = (0, import_react24.useRef)(''), pendingBkReturnRef = (0, import_react24.useRef)(null), pendingNoteClearRef = (0, import_react24.useRef)(null), opFocusRef = (0, import_react24.useRef)('');
+const lastGlobalKey = (0, import_react24.useRef)(''), restoreReq = (0, import_react24.useRef)(0), logDroppedRef = (0, import_react24.useRef)(0), bgRefNext = (0, import_react24.useRef)(1), reNeedAllRef = (0, import_react24.useRef)(false), lastActErrorRef = (0, import_react24.useRef)(''), cfgLastPatchRef = (0, import_react24.useRef)(null), focusTimerRef = (0, import_react24.useRef)(null), focusGenRef = (0, import_react24.useRef)(0), confirmTriggerRef = (0, import_react24.useRef)(''), prevSettingsMenuRef = (0, import_react24.useRef)(null), prevGameListRef = (0, import_react24.useRef)({ tab: 0, subTab: 0, had: false }), autoPendingRef = (0, import_react24.useRef)(false), pendingAutoRef = (0, import_react24.useRef)(null), reCheckSeq = (0, import_react24.useRef)(0), reInFlightRef = (0, import_react24.useRef)({}), pageAnimTabRef = (0, import_react24.useRef)(-1), settingsBackRef = (0, import_react24.useRef)(''), noteDraftsRef = (0, import_react24.useRef)({}), prevCustomSigRef = (0, import_react24.useRef)(''), pendingBkReturnRef = (0, import_react24.useRef)(null), pendingNoteClearRef = (0, import_react24.useRef)(null), opFocusRef = (0, import_react24.useRef)(''), gameEntrySeqRef = (0, import_react24.useRef)(0);
 const liveRef = (0, import_react24.useRef)({}), gameRenderRef = (0, import_react24.useRef)(null), bkRenderRef = (0, import_react24.useRef)(null), reRenderRef = (0, import_react24.useRef)(null), reGroupsCache = (0, import_react24.useRef)({ src: null, groups: [] }), renderCtxRef = (0, import_react24.useRef)('');
 
 const selectLanguage = (value) => {
@@ -1141,7 +1193,7 @@ setOp(item || null);
 if (item && terminal(item.state)) {
 operation.current = null; full = true;
 delta.status = { ...status2, active_operation: null };
-setMessage(jobText(item));
+setMessage(jobText2(item));
 if (item.operation === "backup" && pendingNoteClearRef.current) {
 const pc = pendingNoteClearRef.current; pendingNoteClearRef.current = null;
 if (item.state === "completed") {
@@ -1485,9 +1537,10 @@ if (cancelBatch.current) { for (let j = i; j < plan.length; j++) results.push({ 
 const g = plan[i];
 updateBatchProgress(kind, scope, i + 1, plan.length, g.name, 0, t("Alle Profile"), false);
 try {
-const r = await client.current("create_backup", { title_id: g.title_id });
+const r = await client.current("create_backup", { title_id: g.title_id, notify: false });
 const item = await waitJob(r.operation_id, (pct) => updateBatchProgress(kind, scope, i + 1, plan.length, g.name, pct, t("Alle Profile"), true));
-if (item.state === "completed") results.push({ ...g, user: t("Alle Profile"), status: "ok" });
+if (item.state === "completed" && item.result && item.result.partial) results.push({ ...g, user: t("Alle Profile"), status: "failed", reason: t("Teilweise") + ": " + t("Sicherung erstellt") });
+else if (item.state === "completed") results.push({ ...g, user: t("Alle Profile"), status: "ok" });
 else if (item.state === "cancelled") results.push({ ...g, user: t("Alle Profile"), status: "skipped", reason: t("Abgebrochen") });
 else if (item.unknown || item.state === "unknown") { results.push({ ...g, user: t("Alle Profile"), status: "unknown", reason: item.message || t("Ergebnis unbekannt") }); paused = true; }
 else {
@@ -1897,8 +1950,8 @@ setBackup(null);
 };
 const closeRe = () => {
 const ret = reReturnRef.current || {};
-let idx = (reGroups || []).findIndex((g) => g.installed.title_id === ret.id);
-if (idx < 0) idx = Math.min(ret.index || 0, Math.max(0, (reGroups || []).length - 1));
+let idx = (reView || []).findIndex((g) => g.installed.title_id === ret.id);
+if (idx < 0) idx = Math.min(ret.index || 0, Math.max(0, (reView || []).length - 1));
 focusAfterRef.current = { list: "re", index: idx, keys: ["reRefresh", "reRollback"] };
 setReSel(null);
 };
@@ -1908,11 +1961,20 @@ const origin = gameOrigin;
 const list = (origin && origin.subTab === 1 ? notInstalledGames : installedGames) || [];
 let idx = list.findIndex((g) => g.title_id === gameId);
 if (idx < 0) idx = 0;
-if (list.length) focusAfterRef.current = { list: "games", index: idx, keys: ["backupAll", "subTab0"] };
+if (list.length) focusAfterRef.current = { list: "games", index: idx, keys: ["backupAll", "gameFilterOpen"] };
 setGameProfileMenu(false);
 setGameId(null); setBackup(null); setBackupPage(0);
 if (origin) { if (typeof origin.profile === "string" || origin.profile === null) setProfile(origin.profile); if (origin.subTab === 0 || origin.subTab === 1) setSubTab(origin.subTab); }
 setGameOrigin(null);
+};
+const closeFilter = (clearName) => {
+const which = filterOpen;
+if (!which) return false;
+const opener = which === "g" ? "gameFilterOpen" : which === "b" ? "bkFilterOpen" : "reFilterOpen";
+if (clearName) setFilters((old) => which === "g" ? { ...old, g: { ...old.g, q: "" } } : which === "b" ? { ...old, b: { ...old.b, q: "" } } : { ...old, r: { ...(old.r || { q: "", sort: "name" }), q: "" } });
+setFilterOpen("");
+focusAfterRef.current = { keys: [opener] };
+return true;
 };
 const back = () => {
 if (confirm) { const trig = confirmTriggerRef.current; setConfirm(null); setConfirmPage(0); setMessage(""); if (trig) focusAfterRef.current = { keys: [trig] }; return true; }
@@ -1925,10 +1987,11 @@ if (gameProfileMenu) { setGameProfileMenu(false); focusAfterRef.current = { keys
 if (backup) { closeBackup(); return true; }
 if (gameId) { closeGame(); return true; }
 if (reSel) { closeRe(); return true; }
+if (filterOpen) { closeFilter(false); return true; }
 if (tab !== 0) { navigate(0); return true; }
 return false;
 };
-const switchSub = (v) => { if (v !== subTab) { setSubTab(v); setBackup(null); } };
+const switchSub = (v) => { if (v === subTab) return; setSubTab(v); setBackup(null); const next = v === 0 ? gameView(installedGames) : gameView(notInstalledGames); focusAfterRef.current = { list: next.length ? "games" : null, index: 0, keys: ["gameFilterOpen"] }; };
 const openGame = (g) => {
 setGameOrigin({ subTab, profile, titleId: g.title_id });
 setGameId(g.title_id);
@@ -1965,6 +2028,21 @@ const installedGames = visibleGames.filter((g) => g.installed);
 const notInstalledGames = visibleGames.filter((g) => !g.installed);
 const subGames = subTab === 0 ? installedGames : notInstalledGames;
 const savedGameCount = new Set((data.games || []).filter((g) => g && g.is_game !== false && (g.backup_count || 0) > 0).map((g) => g.concept_id || g.title_id)).size;
+const fullBackupReady = (() => {
+if (!data.games) return false;
+for (const g of data.games) {
+if (!g || g.is_game === false || !g.has_save) continue;
+const users = Array.isArray(g.users) && g.users.length ? g.users : [g];
+for (const u of users) {
+const cnt = Number(u.backup_count);
+const has = !!u.last_backup_id || (Number.isFinite(cnt) && cnt > 0);
+const integ = u.last_backup_integrity;
+if (!has || (integ && integ !== "verified")) return false;
+}
+}
+return true;
+})();
+const fullBackupMessage = t("Bitte erst alle Spielstände vollständig sichern.");
 const gameLive = gameId ? (data.games || []).find((g) => g.title_id === gameId) || null : null;
 const gameMissing = !!gameId && !!data.games && !gameLive;
 const game = gameLive;
@@ -1978,7 +2056,7 @@ const offline = connState === "offline";
 const scrollKey = tab + ":" + (reSel || "") + ":" + (backup ? backup.backup_id : "") + ":" + (gameId || "") + ":" + (profile || "") + ":" + (logSel ? logSel.uid : "") + ":" + (backupPage || 0) + (tab === 5 ? ":" + connectionRevision.current + !!config : "");
 // Reanchor after the settings list shrinks on reset or grows on reconnect.
 (0, import_react24.useEffect)(() => {
-if (tab === 5 && connectionRevision.current > 0) focusAfterRef.current = { keys: ["connDefault"] };
+if (tab === 5 && connectionRevision.current > 0) focusAfterRef.current = { keys: ["rowPanelGamedb"] };
 }, [connectionRevision.current, !!config]);
 const lastBk = data.lastBackup || null;
 const storage = data.storage;
@@ -2015,7 +2093,7 @@ if (++tries < 12) timer = setTimeout(tick, 40); else focusAfterRef.current = nul
 };
 timer = setTimeout(tick, 0);
 return () => { cancelled = true; clearTimeout(timer); };
-}, [scrollKey, tab, reSel, backup && backup.backup_id, gameId, profile, settingsPanel, settingsMenu, logSel ? logSel.uid : "", confirm && confirm.method, port && portHidden, data.games, data.viewKey, data.logs, data.backups, gameProfileMenu, busy, configBusy, op && op.state, upd.status, confirmPage, gdb.infoLoading]);
+}, [scrollKey, tab, subTab, reSel, backup && backup.backup_id, gameId, profile, settingsPanel, settingsMenu, filterOpen, logSel ? logSel.uid : "", confirm && confirm.method, port && portHidden, data.games, data.viewKey, data.logs, data.backups, gameProfileMenu, busy, configBusy, op && op.state, upd.status, confirmPage, gdb.infoLoading]);
 
 // settings menu focus coordinator: one timer, generation checked, never steals after input
 (0, import_react24.useEffect)(() => {
@@ -2045,10 +2123,11 @@ return () => { if (focusTimerRef.current) { clearTimeout(focusTimerRef.current);
 
 // view / focus effects
 (0, import_react24.useEffect)(() => {
-if (tab === 5 && !gdbRef.current.info && !gdbRef.current.infoLoading && gdbHas("get_gamedb_info")) loadGdbInfo();
+if (online && !gdbRef.current.info && !gdbRef.current.infoLoading && gdbHas("get_gamedb_info")) loadGdbInfo();
 }, [tab, online]);
 (0, import_react24.useEffect)(() => {
 const list = subTab === 0 ? installedGames : notInstalledGames;
+const seq = gameEntrySeqRef.current;
 const has = !!(tab === 1 && !gameId && data.games && list.length);
 const prev = prevGameListRef.current;
 const entering = has && (prev.tab !== 1 || prev.subTab !== subTab || !prev.had);
@@ -2058,7 +2137,7 @@ const saved = subSel.current[subTab];
 let idx = list.findIndex((g) => g.title_id === saved);
 if (idx < 0) idx = 0;
 let tries = 0; let cancelled = false; let timer = null;
-const tick = () => { if (cancelled) return; if (subList.current && subList.current.focusIndex(idx)) return; if (++tries < 12) timer = setTimeout(tick, 40); };
+const tick = () => { if (cancelled || gameEntrySeqRef.current !== seq) return; if (subList.current && subList.current.focusIndex(idx)) return; if (++tries < 12) timer = setTimeout(tick, 40); };
 timer = setTimeout(tick, 20);
 return () => { cancelled = true; clearTimeout(timer); };
 }, [tab, subTab, gameId, !!data.games, subGames.length]);
@@ -2168,9 +2247,9 @@ for (const [k, tok] of tokens) if (reInFlightRef.current[k] === tok) delete reIn
 }, [tab, data.games, reSig, reRetryTick, reRefreshTick]);
 
 // renderers (rebuilt when display context changes)
-const buildGameRenderer = () => ({ item }) => {
+const buildGameRenderer = () => ({ item, index }) => {
 const c = liveRef.current;
-return h(GameCard, { g: item, base: c.connection.base, token: c.connection.token, open: () => c.openGame(item), t: c.t, bytes: c.formatBytes2, onFocus: () => { c.subSel.current[c.subTab] = item.title_id; } });
+return h(GameCard, { g: item, base: c.connection.base, token: c.connection.token, open: () => c.openGame(item), t: c.t, bytes: c.formatBytes2, focusKey: "game_" + item.title_id, nextFocusUp: index < 3 ? "gameFilterOpen" : void 0, onFocus: () => { c.subSel.current[c.subTab] = item.title_id; } });
 };
 const buildBkRenderer = () => ({ item, index }) => {
 const c = liveRef.current;
@@ -2181,7 +2260,7 @@ return h(BackupCard, { b: item, t: c.t, bytes: c.formatBytes2, lang: c.lang, ope
 };
 const buildReRenderer = () => ({ item, index }) => {
 const c = liveRef.current;
-return h(ReRegionCard, { g: item, index, t: c.t, base: c.connection.base, token: c.connection.token, checks: c.reChecks, locked: c.locked, onOpen: () => c.openRe(item, index), nextUp: c.locked ? void 0 : "reRefresh" });
+return h(ReRegionCard, { g: item, index, t: c.t, base: c.connection.base, token: c.connection.token, checks: c.reChecks, locked: c.locked, onOpen: () => c.openRe(item, index), nextUp: "reFilterOpen" });
 };
 if (!gameRenderRef.current) { gameRenderRef.current = buildGameRenderer(); bkRenderRef.current = buildBkRenderer(); reRenderRef.current = buildReRenderer(); }
 
@@ -2189,7 +2268,7 @@ if (!gameRenderRef.current) { gameRenderRef.current = buildGameRenderer(); bkRen
 const noteKeyOf = (gid, prof) => connectionRevision.current + "|" + (gid || "") + "|" + (prof || "__all__");
 const switchProfile = (next) => { const ck = noteKeyOf(gameId, profile); noteDraftsRef.current[ck] = note; setProfile(next); const nk = noteKeyOf(gameId, next); setNote(noteDraftsRef.current[nk] || ""); setBackupPage(0); setGameProfileMenu(false); focusAfterRef.current = { keys: ["gameProfile"] }; };
 const openBackup = (b) => { const arr = data.backups || []; const i = arr.findIndex((x) => x.backup_id === b.backup_id); backupReturnRef.current = { id: b.backup_id, index: i < 0 ? 0 : i }; setBackup(b); setBackupPage(0); focusAfterRef.current = { keys: ["bkBack"] }; };
-const openRe = (g, index) => { reReturnRef.current = { id: g.installed.title_id, index }; setReSel(g.installed.title_id); };
+const openRe = (g, index) => { if (!fullBackupReady) { setMessage(fullBackupMessage); return; } reReturnRef.current = { id: g.installed.title_id, index }; setReSel(g.installed.title_id); };
 const loadGdbInfo = async (force) => {
 if (!gdbHas("get_gamedb_info")) { setGdb((g) => ({ ...g, infoLoading: false, infoError: t("Spiele-Datenbank wird von diesem Agenten nicht unterstützt.") })); return null; }
 if (gdbRef.current.infoLoading && !force) return null;
@@ -2200,7 +2279,13 @@ const info = await client.current("get_gamedb_info");
 if (rid === gdbReq.current && ep === connectionRevision.current && mounted.current) setGdb({ info, infoLoading: false, infoError: "" });
 return info;
 } catch (e) {
-if (rid === gdbReq.current && ep === connectionRevision.current && mounted.current) setGdb((g) => ({ ...g, infoLoading: false, infoError: cleanError(e) }));
+const raw = String(e && e.message ? e.message : e).slice(0, 500);
+try {
+const lp = "/data/PS5SaveGuard/gamedb_update_error.log";
+let prev = ""; try { prev = String(FileSystem.readFile(lp) || ""); } catch (x) {}
+FileSystem.writeFile(lp, (prev.length > 6000 ? prev.slice(-6000) : prev) + String(Date.now()) + " stage=info message=" + raw + "\n", { sync: true });
+} catch (x) {}
+if (rid === gdbReq.current && ep === connectionRevision.current && mounted.current) setGdb((g) => ({ ...g, infoLoading: false, infoError: t("Datenbank nicht verfügbar") }));
 return null;
 }
 };
@@ -2216,6 +2301,83 @@ else { const files = info && info.cover_cache ? info.cover_cache.files : null; s
 } catch (e) { setMessage(cleanError(e)); }
 finally { mutation.current = false; if (kf) focusAfterRef.current = { keys: [kf] }; setSafe(() => setBusy(false)); refresh(true); }
 };
+const updateGamedb = async (auto) => {
+if (gdbUpdateRef.current || !online || !gdbHas("install_gamedb_update")) return false;
+if (mutation.current || busy || active || updBusyNow || batch || planBusy) return false;
+gdbUpdateRef.current = true; mutation.current = true;
+setSafe(() => setBusy(true));
+const ep = connectionRevision.current;
+setSafe(() => setGdb((g) => ({ ...g, infoLoading: true, infoError: "" })));
+if (!auto) setMessage(t("Datenbank wird geladen …"));
+let stage = "manifest";
+const cleanupStage = () => { for (const x of [GDB_STAGE, GDB_STAGE + ".part", GDB_STAGE + ".resume", GDB_STAGE + ".complete"]) { try { FileSystem.remove(x); } catch (e) {} } };
+try {
+let mr;
+try { mr = await httpGet(GDB_MANIFEST_URL, 256 * 1024, 8000); } catch (e) { throw Object.assign(new Error(t("Keine Internetverbindung.")), { offline: true, detail: "manifest_network" }); }
+if (!(mr.status >= 200 && mr.status < 300)) throw Object.assign(new Error("HTTP " + mr.status), { userMsg: t("Datenbank konnte nicht aktualisiert werden"), detail: "manifest_http_" + mr.status });
+let manifest = null;
+try { manifest = JSON.parse(mr.body); } catch (e) {}
+const dbm = manifest && manifest.database;
+const file = dbm && typeof dbm.file === "string" ? dbm.file : "";
+const sha = dbm && typeof dbm.sha256 === "string" ? dbm.sha256.toLowerCase() : "";
+const size = dbm ? Number(dbm.size) : 0;
+const dbver = manifest && typeof manifest.db_version === "string" ? manifest.db_version.trim() : "";
+if (!dbm || !/^[A-Za-z0-9._-]+$/.test(file) || file === "." || file === ".." || !/^[0-9a-f]{64}$/.test(sha) || !(size > 0) || !dbver || Number(manifest.schema_version) !== 1) {
+throw Object.assign(new Error("invalid manifest"), { userMsg: t("Ungültige Update-Quelle"), detail: "invalid_manifest" });
+}
+if (!auto && gdbRef.current.info && gdbRef.current.info.available && gdbRef.current.info.db_version === dbver) {
+setMessage(t("Datenbank ist aktuell"));
+setSafe(() => setGdb((g) => ({ ...g, infoLoading: false, infoError: "" })));
+return true;
+}
+stage = "download";
+try { FileSystem.mkdir(GDB_DIR, { recursive: true }); } catch (e) {}
+cleanupStage();
+const taskId = host().network.download(GDB_BASE_URL + file, GDB_STAGE, { sha256: sha, expectedBytes: size, rejectHtml: true, resume: false, connections: 4 });
+const task = networkTask(taskId, "Downloads.enqueue", GDB_STAGE);
+let lastPct = -1;
+const unsub = task.subscribe((st) => {
+const total = Number(st.total) > 0 ? Number(st.total) : size;
+const got = Math.max(Number(st.written) || 0, Number(st.received) || 0);
+const pct = Math.max(0, Math.min(100, Math.floor(got * 100 / total)));
+if (pct !== lastPct) { lastPct = pct; setMessage(t("Datenbank wird geladen …") + " " + pct + " %"); }
+});
+try { await task.done; } finally { unsub(); }
+const fst = FileSystem.stat(GDB_STAGE);
+if (!fst || Number(fst.size) !== size) throw Object.assign(new Error(t("Größe der heruntergeladenen Datei stimmt nicht")), { userMsg: t("Größe der heruntergeladenen Datei stimmt nicht"), detail: "download_size_mismatch" });
+stage = "install";
+const installedInfo = await longClient.current("install_gamedb_update");
+if (ep !== connectionRevision.current || !mounted.current) return false;
+if (installedInfo && installedInfo.available === true) setSafe(() => setGdb({ info: installedInfo, infoLoading: false, infoError: "" }));
+else await loadGdbInfo(true);
+reChecksEpoch.current++; reChecksRef.current = {}; reInFlightRef.current = {}; reNeedAllRef.current = true; reLoadingRef.current = false;
+setSafe(() => { setReChecks({}); setReStale(true); setReRefreshTick((v) => v + 1); });
+setMessage(t("Datenbank aktualisiert"));
+return true;
+} catch (e) {
+const offline = !!(e && e.offline);
+const rsn = (e && e.rpcError && e.rpcError.data && e.rpcError.data.reason) || "";
+let msg = offline ? t("Keine Internetverbindung.") : (e && e.userMsg) || t("Datenbank konnte nicht aktualisiert werden");
+if (!offline && !(e && e.userMsg)) {
+if (e && (e.code === -32601 || e.code === "-32601")) msg = t("Spiele-Datenbank wird von diesem Agenten nicht unterstützt.");
+else if (/^(invalid_database|file_missing_or_size_invalid|sqlite_open_failed|quick_check_failed|schema_missing|schema_version_invalid|db_version_missing|counts_query_failed|counts_empty)$/.test(rsn)) msg = t("Die Datenbankdatei ist ungültig. Die bisherige Datenbank bleibt erhalten.");
+else if (stage === "install" && rsn) msg = t("Die Datenbank konnte nicht ersetzt werden. Die bisherige Datenbank bleibt erhalten.");
+}
+cleanupStage();
+try {
+const p = "/data/PS5SaveGuard/gamedb_update_error.log";
+let prev = ""; try { prev = String(FileSystem.readFile(p) || ""); } catch (x) {}
+const line = String(Date.now()) + " stage=" + stage + " code=" + String((e && e.code) || "") + " reason=" + rsn + " detail=" + String((e && e.detail) || "") + " message=" + String((e && e.message) || e).slice(0, 500) + "\n";
+FileSystem.writeFile(p, (prev.length > 6000 ? prev.slice(-6000) : prev) + line, { sync: true });
+} catch (x) {}
+if (mounted.current && ep === connectionRevision.current) { setSafe(() => setGdb((g) => ({ ...g, infoLoading: false, infoError: msg }))); setMessage(msg); }
+return false;
+} finally {
+gdbUpdateRef.current = false; mutation.current = false;
+if (mounted.current) { setSafe(() => setBusy(false)); refresh(true); }
+}
+};
+(0, import_react24.useEffect)(() => { if (online && gdbHas("install_gamedb_update") && gdb.info && gdb.info.available === false && !gdbUpdateRef.current) updateGamedb(true); }, [online, gdb.info && gdb.info.available]);
 const openDeleteSavePicker = (g) => {
 if (!g) return;
 const users = (g.users || []).map((u) => u.user_id).filter(Boolean);
@@ -2267,6 +2429,7 @@ setMessage(msg);
 } finally { mutation.current = false; setSafe(() => setBusy(false)); refresh(true); }
 };
 const openPort = async (b, presetTarget) => {
+if (!fullBackupReady) { setMessage(fullBackupMessage); return; }
 if (updBusyNow) { setMessage(t("Update läuft – andere Aktionen sind gesperrt.")); return; }
 if (!b || b.platform !== "PS5") { setMessage(t("Nur PS5-Sicherungen können portiert werden.")); return; }
 if (!gdbHas("native_reregion_backup")) { setMessage(t("Native Portierung wird vom Backend nicht unterstützt.")); return; }
@@ -2291,6 +2454,7 @@ setSafe(() => setPort((p) => p && p.jobId === reqId ? { ...p, loading: false, ph
 } catch (e) { setSafe(() => setPort((p) => p && p.jobId === reqId ? { ...p, loading: false, phase: "error", error: reasonLabel(rpcReason(e), t) } : p)); }
 };
 const runPort = async () => {
+if (!fullBackupReady) { setMessage(fullBackupMessage); return; }
 const p = portRef.current;
 if (!p || !p.target || p.phase === "running" || p.unknown || mutation.current) return;
 if (portDirty) { setMessage(portError); return; }
@@ -2346,11 +2510,38 @@ reChecksEpoch.current++; reChecksRef.current = {}; setReChecks({}); setReRefresh
 loadGdbInfo(true);
 }
 const upd = portKey(lastPort) === key ? { ...lastPort, pending: false, feedback: statusVal } : { ...lastPort, earlier: lastPort.earlier.filter(x => portKey(x) !== key) };
-if (savePort(upd)) setMessage(statusVal === "confirmed" ? t("Im Spiel bestätigt.") : statusVal === "untested" ? t("Nicht im Spiel getestet") : t("Als nicht kompatibel gespeichert."));
+if (savePort(upd)) { setMessage(statusVal === "confirmed" ? t("Im Spiel bestätigt.") : statusVal === "untested" ? t("Nicht im Spiel getestet") : t("Als nicht kompatibel gespeichert.")); if (statusVal !== "untested") syncCompat(); }
 setPort((x) => x?.record === p.record ? { ...x, error: "", result: { ...x.result, _confirmed: statusVal } } : x);
 } catch (e) { setMessage(reasonLabel(rpcReason(e), t)); }
 finally { mutation.current = false; setSafe(() => setBusy(false)); refresh(true); }
 };
+const syncCompat = async () => {
+if (compatSyncBusy.current) { compatSyncAgain.current = true; return; }
+if (!online || !data.config || !data.config.compat_sync_url) return;
+if (!gdbHas("export_save_compatibility_sync") || !gdbHas("apply_save_compatibility_sync")) return;
+const url = String(data.config.compat_sync_url).trim().replace(/\/+$/, "");
+if (!/^https?:\/\//.test(url)) return;
+compatSyncBusy.current = true;
+const ep = connectionRevision.current;
+try {
+const exp = await longClient.current("export_save_compatibility_sync");
+let res = null;
+try { res = await compatSyncHttp(url + "/v1/compat/sync", { reports: exp && Array.isArray(exp.reports) ? exp.reports : [] }); } catch (e) { return; }
+if (!res || res.status < 200 || res.status >= 300) return;
+let out = null;
+try { out = JSON.parse(res.body); } catch (e) { return; }
+if (!out || out.ok !== true || !Array.isArray(out.entries) || !Array.isArray(out.accepted) || !Number.isFinite(Number(out.revision))) return;
+if (ep !== connectionRevision.current || !mounted.current) return;
+await longClient.current("apply_save_compatibility_sync", { revision: Number(out.revision), accepted: out.accepted, entries: out.entries });
+if (ep !== connectionRevision.current || !mounted.current) return;
+reChecksEpoch.current++; reChecksRef.current = {}; setReChecks({}); setReRefreshTick(v => v + 1);
+loadGdbInfo(true);
+} catch (e) {} finally {
+compatSyncBusy.current = false;
+if (compatSyncAgain.current) { compatSyncAgain.current = false; syncCompat(); }
+}
+};
+(0, import_react24.useEffect)(() => { if (online && data.config && data.config.compat_sync_url && gdbHas("export_save_compatibility_sync") && gdbHas("apply_save_compatibility_sync")) syncCompat(); }, [online, data.config && data.config.compat_sync_url, connectionRevision.current]);
 const runRollback = async (b) => {
 if (!b || !b.snapshot_dir || mutation.current || portDirty) return;
 mutation.current = true; setBusy(true); setMessage(t("Rollback läuft …"));
@@ -2368,28 +2559,28 @@ const closePort = () => { setPort(null); setPortHidden(false); };
 // derived helpers for rendering
 const getStorageInfo = () => {
 const st = data.storage;
-if (!st) return { lines: [t("Lädt …")], warning: "" };
-const sel = (config && config.backup_destination) || st.preferred_destination || st.active_destination || "";
-const si = sel ? st.destinations?.[sel] : null;
-const ad = st.active_destination || null, ai = ad ? st.destinations?.[ad] : null;
-const ext = !!(isExternalTarget(ad) && ai && ai.available && ai.writable);
-const lines = [];
-if (sel === "local") lines.push(t("Gewähltes Ziel") + ": " + t("Nur lokales Ziel"));
-else if (!sel) lines.push(t("Gewähltes Ziel") + ": " + t("Unbekannt"));
-else lines.push(t("Gewähltes Ziel") + ": " + destination2(sel) + " · " + (si && si.available ? (si.writable ? t("Verfügbar") : t("Nur lesbar")) : t("Nicht verfügbar")));
-lines.push(t("Aktives Ziel") + ": " + (ad ? destination2(ad) + (st.fallback_active && ad !== sel ? " (" + t("Ersatz") + ")" : "") : externalUnavailableText));
-lines.push(t("Externe Kopie") + ": " + (ext ? t("Verfügbar") + " · " + ((ai.mount || "") + "/PS5SaveGuard") : ad === "internal" ? t("Nur interner Speicher") : externalUnavailableText));
+if (!st) return { lines: [t("Lädt …")], warning: "", activeList: [], inactiveList: [] };
+const chosen = (config ? (Array.isArray(config.backup_destinations) && config.backup_destinations.length ? config.backup_destinations : [config.backup_destination]) : (st.selected_destinations || [st.preferred_destination || st.active_destination])).filter((d, i, a) => d && a.indexOf(d) === i);
+const ok = (d) => d === "local" || !!(st.destinations?.[d]?.available && st.destinations[d].writable);
+const al = chosen.filter(ok), il = chosen.filter((d) => !ok(d));
+const fb = (config && config.fallback_destination) || st.fallback_destination || "none";
+const fok = !!(il.length && (config ? config.fallback_enabled : st.fallback_enabled) && fb !== "none" && fb !== "local" && !chosen.includes(fb) && ok(fb));
+const shown = al.length ? al : fok ? [fb] : [];
+const lines = [], ext = shown.filter(isExternalTarget);
+if (chosen.length === 1 && chosen[0] === "local") lines.push(t("Gewähltes Ziel") + ": " + t("Nur lokales Ziel"));
+else if (!chosen.length) lines.push(t("Gewähltes Ziel") + ": " + t("Unbekannt"));
+else lines.push(t("Gewähltes Ziel") + ": " + chosen.map((d) => { const si = st.destinations?.[d], av = d === "local" || !!si?.available; return destination2(d) + " · " + (av ? (d === "local" || si?.writable ? t("Verfügbar") : t("Nur lesbar")) : t("Nicht verfügbar")); }).join(" · "));
+lines.push(t("Aktives Ziel") + ": " + (shown.length ? shown.map(destination2).join(" · ") + (al.length ? "" : " (" + t("Ersatz") + ")") : externalUnavailableText));
+lines.push(t("Externe Kopie") + ": " + (ext.length ? ext.map((d) => destination2(d) + " · " + ((st.destinations?.[d]?.mount || "") + "/PS5SaveGuard")).join(" · ") : al.includes("internal") ? t("Nur interner Speicher") : externalUnavailableText));
 lines.push(t("Lokales Repository") + ": " + ((st.local && st.local.path) || "/data/PS5SaveGuard/backups") + " · " + t("{0} Sicherungen", st.local?.backups_count ?? 0) + " · " + formatBytes2(st.local?.backups_bytes || 0));
-const mirror = lastBk && lastBk.mirror ? [fmtDateT(lastBk.created_at, t, lang), destination2(lastBk.mirror.destination), t(lastBk.mirror.verified ? "Geprüft" : "Ungeprüft")].filter(Boolean).join(" · ") : t("Unbekannt");
-lines.push(t("Letzter Spiegel") + ": " + mirror);
-const activeIsFallback = !!(st.fallback_active && ad && ad === st.fallback_destination && ad !== sel && isExternalTarget(ad) && ai && ai.available && ai.writable);
-if (activeIsFallback) lines.push(t("Ersatzziel aktiv: {0}", destination2(ad)));
+lines.push(t("Letzter Spiegel") + ": " + (lastBk && lastBk.mirror ? [fmtDateT(lastBk.created_at, t, lang), destination2(lastBk.mirror.destination), t(lastBk.mirror.verified ? "Geprüft" : "Ungeprüft")].filter(Boolean).join(" · ") : t("Unbekannt")));
+if (fok) lines.push(t("Ersatzziel aktiv: {0}", destination2(fb)));
 let warning = "";
-if (sel && sel !== "local" && sel !== "internal" && (!si || !si.available)) warning = t("Das gewählte Ziel ist nicht verfügbar.");
-else if (sel && sel !== "local" && sel !== "internal" && si && !si.writable) warning = t("Das gewählte Ziel ist nur lesbar.");
-else if (sel === "local") warning = t("Nur lokale Kopie – keine externe Sicherung.");
-else if (sel === "internal") warning = t("Nur interner Speicher – keine externe Sicherung.");
-return { lines, warning, sel, si, ad, ai, ext, activeIsFallback };
+if (chosen.length === 1 && chosen[0] === "local") warning = t("Nur lokale Kopie – keine externe Sicherung.");
+else if (chosen.length === 1 && chosen[0] === "internal") warning = t("Nur interner Speicher – keine externe Sicherung.");
+else if (chosen.length === 1 && st.destinations?.[chosen[0]]?.available && !st.destinations[chosen[0]].writable) warning = t("Das gewählte Ziel ist nur lesbar.");
+else if (il.length && !fok) warning = t("Das gewählte Ziel ist nicht verfügbar.");
+return { lines, warning, activeList: al, inactiveList: il, fallbackReady: fok, fallbackDest: fb };
 };
 
 const pageButtons = (page, total, setPage, prefix, size = 8) => {
@@ -2517,7 +2708,12 @@ const gActive = !!(gF.q || gF.sort !== "name");
 const gameView = (list) => list.filter((g) => { const q = gF.q.toLowerCase(); return !q || ((g.name || "") + " " + (g.title_id || "") + " " + ((g.users || []).map((u) => u.user_id).join(" "))).toLowerCase().includes(q); }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
 const setBF = (patch) => setFilters((old) => ({ ...old, b: { ...old.b, ...patch } }));
 const setGF = (patch) => setFilters((old) => ({ ...old, g: { ...old.g, ...patch } }));
-const openFilter = (which) => setFilterOpen((v) => v === which ? "" : which);
+const rF = filters.r || { q: "", sort: "name" };
+const reActive = !!(rF.q || rF.sort !== "name");
+const reGroupView = (list) => list.filter((g) => { const q = rF.q.trim().toLowerCase(); return !q || ((g.name || "") + " " + (g.installed.title_id || "") + " " + (g.saves || []).map((s) => (s.title_id || "") + " " + (s.name || "") + " " + (s.user_id || "")).join(" ")).toLowerCase().includes(q); }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+const reView = reGroupView(reGroups);
+const setRF = (patch) => setFilters((old) => ({ ...old, r: { ...(old.r || { q: "", sort: "name" }), ...patch } }));
+const openFilter = (which) => { const opening = filterOpen !== which; setFilterOpen(opening ? which : ""); if (opening) setTimeout(() => { const first = which === "g" ? "gameFilterQ" : which === "b" ? "bkFilterQ" : "reFilterQ"; manager.focus(first); }, 0); };
 const renderOverview = () => {
 const st = data.storage;
 const autoTrig = [];
@@ -2535,11 +2731,17 @@ const paused = !!status.automation?.paused;
 if (paused) { autoLabel = t("Pausiert"); autoTone = "warning"; }
 else if (!config.enabled || status.automation?.enabled === false) { autoLabel = t("Deaktiviert"); autoTone = "normal"; }
 else if (errors.storage) { autoLabel = t("Zielstatus unbekannt"); autoTone = "warning"; }
-else if (!activeDest || !activeDestInfo || !activeDestInfo.available || !activeDestInfo.writable) { const want = selDest === "usb" ? "USB" : selDest === "m2" ? "M.2" : ""; autoLabel = want ? t("Inaktiv ({0} nicht vorhanden)", want) : t("Inaktiv"); autoTone = "danger"; }
-else if (activeDest === "local") { autoLabel = t("Nur lokale Kopie"); autoTone = "warning"; }
-else if (activeDest === "internal") { autoLabel = t("Nur interner Speicher"); autoTone = "warning"; }
+else {
+const sa = (d) => d === "usb" ? "USB" : d === "m2" ? "M.2" : d === "internal" ? t("Nur interner Speicher") : destination2(d);
+const miss = info.inactiveList.map(sa).join(", ");
+if (!info.activeList.length && !info.fallbackReady) { autoLabel = miss ? t("Inaktiv ({0} nicht vorhanden)", miss) : t("Inaktiv"); autoTone = "danger"; }
+else if (info.fallbackReady) { autoLabel = t("Ersatzziel aktiv: {0}", destination2(info.fallbackDest)); autoTone = "warning"; }
+else if (info.inactiveList.length) { autoLabel = t("Inaktiv ({0} nicht vorhanden)", miss); autoTone = "warning"; }
+else if (info.activeList.length === 1 && info.activeList[0] === "local") { autoLabel = t("Nur lokale Kopie"); autoTone = "warning"; }
+else if (info.activeList.length === 1 && info.activeList[0] === "internal") { autoLabel = t("Nur interner Speicher"); autoTone = "warning"; }
 else if (!autoTrig.length) { autoLabel = t("Kein Auslöser aktiv"); autoTone = "warning"; }
-else { autoLabel = t("Aktiv ({0})", activeDest === "usb" ? "USB" : "M.2"); autoTone = "accent"; }
+else { autoLabel = t("Aktiv ({0})", info.activeList.map(sa).join(", ")); autoTone = "accent"; }
+}
 autoDetail = autoTrig.length ? t("Auslöser: {0}", autoTrig.join(", ")) : t("Kein Auslöser aktiv");
 }
 const lastDate = (lastBk && lastBk.created_at) || status?.backups?.last_backup_at || "";
@@ -2553,29 +2755,49 @@ const lastExt = data.lastExternal || null;
 const lastExtScan = data.lastExtScan || null;
 const lastExtTarget = lastExt ? [fmtDateT(lastExt.created_at, t, lang), destination2(lastExt.mirror && lastExt.mirror.verified === true && isExternalTarget(lastExt.mirror.destination) ? lastExt.mirror.destination : lastExt.destination), t("Geprüft")].filter(Boolean).join(" · ") : "";
 const actionNeed = !online ? t("Keine Verbindung zum Sicherungsdienst") : (errors.config || errors.storage || errors.games || errors.lastBackup || errors.status) ? t("Daten sind unvollständig geladen") : autoLabel;
+const showOvAuto = online && config && (autoTone === "danger" || autoTone === "warning");
+const showOvBackups = (!lastExt || errors.lastBackup) && online;
+const ovRows = [];
+if (online) ovRows.push(["ovRefresh"]);
+else if (connState === "offline") ovRows.push(["ovRetry"]);
+const ovTop = ["ovGoStorage"];
+if (showOvAuto) ovTop.push("ovGoAuto");
+if (showOvBackups) ovTop.push("ovGoBackups");
+ovRows.push(ovTop, ["ovSettings"], ["storage_m2", "storage_usb", "storage_internal"]);
+const ovStay = () => false;
+const ovNav = (key) => {
+for (let r = 0; r < ovRows.length; r++) {
+const row = ovRows[r], i = row.indexOf(key);
+if (i < 0) continue;
+const up = ovRows[r - 1], down = ovRows[r + 1];
+return { nextFocusUp: up ? up[0] : "navTab0", nextFocusDown: down ? down[0] : void 0, nextFocusLeft: i > 0 ? row[i - 1] : ovStay, nextFocusRight: i < row.length - 1 ? row[i + 1] : ovStay };
+}
+return {};
+};
 return hs(F, { children: [
 hs(View2, { style: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: ~24~ }, children: [
 h(Tx, { size: "hero", children: t("Deine Spielstände") }),
-online ? h(Button2, { title: t("Aktualisieren"), focusKey: "ovRefresh", action: () => refresh(true) }) : h(DimButton, { title: t("Aktualisieren") })
+online ? h(Button2, { title: t("Aktualisieren"), focusKey: "ovRefresh", ...ovNav("ovRefresh"), action: () => refresh(true) }) : h(DimButton, { title: t("Aktualisieren") })
 ] }),
 !online && connState === "offline" ? h(Panel, { children: [
 h(Tx, { tone: "danger", children: t("Dienst offline") }),
 lastOkAt ? h(Tx, { size: "hint", children: t("Zuletzt verbunden: {0}", fmtEpoch(lastOkAt)) }) : null,
 h(Tx, { size: "hint", children: t("Die angezeigten Daten sind möglicherweise veraltet.") }),
 h(Tx, { size: "hint", children: t("Prüfe die Verbindung zum Sicherungsdienst und versuche es erneut.") }),
-h(Button2, { title: t("Erneut verbinden"), focusKey: "ovRetry", action: () => refresh(true) })
+h(Button2, { title: t("Erneut verbinden"), focusKey: "ovRetry", ...ovNav("ovRetry"), action: () => refresh(true) })
 ] }) : null,
 h(Panel, { children: [
 h(Tx, { size: "section", children: t("Sicherungsstatus") }),
 h(Tx, { tone: lastExt ? "accent" : "warning", children: t("Letzte geprüfte Kopie") + ": " + (errors.lastBackup ? t("Unbekannt") : lastExt ? lastExtTarget : t("Keine externe Sicherung nachgewiesen.") + (lastExtScan && lastExtScan.total > lastExtScan.scanned ? " · " + t("Nur {0} von {1} Sicherungen geprüft.", lastExtScan.scanned, lastExtScan.total) : "")) }),
-h(Tx, { size: "hint", children: t("Nächstes Ziel") + ": " + (errors.storage || !storage ? t("Zielstatus unbekannt") : activeDest ? destination2(activeDest) + (info.activeIsFallback ? " (" + t("Ersatz") + ")" : "") : t("Kein externes Ziel verfügbar")) }),
+h(Tx, { size: "hint", children: t("Nächstes Ziel") + ": " + (errors.storage || !storage ? t("Zielstatus unbekannt") : info.activeList.length ? info.activeList.map(destination2).join(" · ") : info.fallbackReady ? destination2(info.fallbackDest) + " (" + t("Ersatz") + ")" : t("Kein externes Ziel verfügbar")) }),
+info.inactiveList && info.inactiveList.length ? h(Tx, { tone: "warning", size: "hint", children: t("Inaktiv ({0} nicht vorhanden)", info.inactiveList.map((d) => d === "usb" ? "USB" : d === "m2" ? "M.2" : destination2(d)).join(", ")) }) : null,
 h(Tx, { size: "hint", tone: autoTone, children: t("Automatische Sicherung") + ": " + actionNeed }),
 errors.storage && data.storageAt ? h(Tx, { size: "hint", children: t("Zuletzt gültig: {0}", fmtEpoch(data.storageAt)) }) : null,
 config && status ? h(Tx, { size: "hint", children: [t("Mindestspielzeit"), ": ", config.minimum_playtime_minutes === 0 ? t("Keine Mindestspielzeit") : config.minimum_playtime_minutes + " " + t("Min."), " · ", config.only_changed_saves ? t("Nur geänderte Spielstände") : t("Auch unveränderte Spielstände werden gesichert."), " · ", autoDetail] }) : null,
 hs(View2, { style: { flexDirection: "row", flexWrap: "wrap", gap: ~18~ }, children: [
-online && config ? h(Button2, { title: t("Speicherziel prüfen"), focusKey: "ovGoStorage", action: () => openSettingsAt("rowDest") }) : null,
-online && config && (autoTone === "danger" || autoTone === "warning") ? h(Button2, { title: t("Automatik prüfen"), focusKey: "ovGoAuto", action: () => openSettingsAt("toggle_enabled") }) : null,
-(!lastExt || errors.lastBackup) && online ? h(Button2, { title: t("Sicherungen"), focusKey: "ovGoBackups", action: () => navigate(2) }) : null
+h(Button2, { title: t("Speicherziele prüfen"), focusKey: "ovGoStorage", ...ovNav("ovGoStorage"), action: () => openSettingsAt(config && (config.backup_destinations?.[0] || config.backup_destination) ? "dest_" + (config.backup_destinations?.[0] || config.backup_destination) : "rowPanelGamedb") }),
+showOvAuto ? h(Button2, { title: t("Automatik prüfen"), focusKey: "ovGoAuto", ...ovNav("ovGoAuto"), action: () => openSettingsAt("toggle_enabled") }) : null,
+showOvBackups ? h(Button2, { title: t("Sicherungen"), focusKey: "ovGoBackups", ...ovNav("ovGoBackups"), action: () => navigate(2) }) : null
 ] })
 ] }),
 hs(View2, { style: { flexDirection: "row", gap: ~24~ }, children: [
@@ -2594,17 +2816,16 @@ h(Tx, { tone: autoTone, children: autoLabel })
 config && status ? h(Tx, { size: "hint", children: config.minimum_playtime_minutes === 0 ? t("Ohne Mindestspielzeit") : t("Nach mindestens {0} Minuten Spielzeit", config.minimum_playtime_minutes) }) : h(Tx, { size: "hint", children: t("Lädt …") }),
 config && status ? h(Tx, { size: "hint", tone: autoTrig.length ? "normal" : "warning", children: autoDetail }) : null,
 config && status ? h(Tx, { size: "hint", children: config.only_changed_saves ? t("Nur geänderte Spielstände") : t("Auch unveränderte Spielstände werden gesichert.") }) : null,
-config && status && info.activeIsFallback ? h(Tx, { size: "hint", tone: "warning", children: t("Ersatzziel aktiv: {0}", destination2(info.ad)) }) : null
+config && status && info.fallbackReady ? h(Tx, { size: "hint", tone: "warning", children: t("Ersatzziel aktiv: {0}", destination2(info.fallbackDest)) }) : null
 ] }),
 hs(View2, { style: { flexDirection: "row", flexWrap: "wrap", gap: ~18~ }, children: [
-(!locked && status) ? h(Button2, { active: true, title: status?.automation?.paused ? t("Fortsetzen") : t("Pausieren"), focusKey: "ovPause", action: () => act(status?.automation?.paused ? "resume_service" : "pause_service") }) : h(DimButton, { title: status?.automation?.paused ? t("Fortsetzen") : t("Pausieren") }),
-h(Button2, { title: t("Einstellungen"), focusKey: "ovSettings", action: () => navigate(5) })
+h(Button2, { title: t("Einstellungen"), focusKey: "ovSettings", ...ovNav("ovSettings"), action: () => navigate(5) })
 ] })
 ] })
 ] }),
 h(View2, { style: { flexDirection: "row", gap: ~24~, flexWrap: "wrap" }, children: ["m2", "usb", "internal"].map((k) => {
 const s = data.storage?.destinations?.[k];
-return h(StorageCard, { key: k, id: k, label: destination2(k), storage: s, t, bytes: formatBytes2, loading: !data.storage, primary: data.storage?.preferred_destination === k || config?.backup_destination === k, fallback: data.storage?.active_destination === k && data.storage?.fallback_active && data.storage?.preferred_destination !== k, onOpen: () => openSettingsAt("rowDest") });
+return h(StorageCard, { key: k, id: k, label: destination2(k), storage: s, t, bytes: formatBytes2, loading: !data.storage, primary: (config?.backup_destinations?.length ? config.backup_destinations : [config?.backup_destination]).includes(k), fallback: info.fallbackReady ? info.fallbackDest === k : (data.storage?.active_destination === k && data.storage?.fallback_active && data.storage?.preferred_destination !== k), ...ovNav("storage_" + k) });
 }) }),
 h(Panel, { children: [
 h(Tx, { size: "section", children: t("Backup-Speicherort") }),
@@ -2626,24 +2847,22 @@ h(Tx, { size: "hint", children: t("{0} Titel mit Spielstand", visibleGames.lengt
 gActive ? h(Tx, { size: "hint", tone: "accent", children: t("Treffer: {0} von {1}", gameView(subGames).length, subGames.length) }) : null
 ] }),
 hs(View2, { style: { flexDirection: "row", gap: ~18~, alignItems: "center", flexWrap: "wrap" }, children: [
-h(Button2, { title: t("Suchen und filtern"), focusKey: "gameFilterOpen", nextFocusDown: filterOpen === "g" ? "gameFilterQ" : void 0, action: () => openFilter("g") }),
+h(Button2, { title: t("Suchen"), focusKey: "gameFilterOpen", nextFocusUp: "navTab1", nextFocusDown: focusFirstGame, action: () => openFilter("g") }),
 !backupSelectDisabled && !gamesErr ? h(Button2, { title: t("Alle sichern"), focusKey: "backupAll", action: () => openConfirm({ method: "backup_select", b: { backup_id: "__batch__", game_name: "", user_id: "", created_at: "" }, users: [] }) }) : h(DimButton, { title: t("Alle sichern") })
 ] })
 ] }),
 backupSelectDisabled || gamesErr ? h(Tx, { tone: "warning", size: "hint", children: gamesErr ? t("Spiele konnten nicht geladen werden.") + (gamesErr ? " · " + gamesErr : "") : backupSelectDisabled }) : null,
 hs(View2, { style: { flexDirection: "row", alignItems: "center", gap: ~18~ }, children: [
 h(KeyCap, { label: "L2" }),
-h(SubTab, { title: t("Installierte Spiele mit Spielstand ({0})", installedGames.length), active: subTab === 0, focusKey: "subTab0", action: () => switchSub(0) }),
-h(SubTab, { title: t("Nicht installierte Spiele mit Spielstand ({0})", notInstalledGames.length), active: subTab === 1, focusKey: "subTab1", action: () => switchSub(1) }),
+h(SubTab, { title: t("Installierte Spiele mit Spielstand ({0})", installedGames.length), active: subTab === 0 }),
+h(SubTab, { title: t("Nicht installierte Spiele mit Spielstand ({0})", notInstalledGames.length), active: subTab === 1 }),
 h(KeyCap, { label: "R2" })
 ] }),
 filterOpen === "g" ? h(Panel, { children: [
 hs(View2, { style: { flexDirection: "row", gap: ~12~, flexWrap: "wrap" }, children: [
-h(Button2, { title: t("Suchbegriff") + ": " + (gF.q || "–"), focusKey: "gameFilterQ", action: () => enterText({ title: t("Suchbegriff"), text: gF.q, maxLength: 60 }, (v) => setGF({ q: v.trim() })) }),
-h(Button2, { title: t("Name"), active: gF.sort === "name", focusKey: "gameFS_name", action: () => setGF({ sort: "name" }) }),
-h(Button2, { title: t("Filter zurücksetzen"), focusKey: "gameFReset", action: () => setGF({ q: "", sort: "name" }) })
-] }),
-h(Tx, { size: "hint", tone: "accent", children: t("Treffer: {0} von {1}", gameView(subGames).length, subGames.length) })
+h(Button2, { title: t("Suchbegriff") + ": " + (gF.q || "–"), focusKey: "gameFilterQ", nextFocusDown: focusFirstGame, action: () => enterText({ title: t("Suchbegriff"), text: gF.q, maxLength: 60 }, (v) => setGF({ q: v.trim() })) }),
+h(Button2, { title: t("Suche beenden"), focusKey: "gameFEnd", nextFocusDown: focusFirstGame, action: () => closeFilter(true) })
+] })
 ] }) : null,
 !data.games ? h(Panel, { children: [
 h(Tx, { tone: gamesErr || offlineNoGames ? "danger" : "normal", children: gamesErr ? t("Spiele konnten nicht geladen werden.") + " · " + gamesErr : offlineNoGames ? t("Dienst offline") : t("Spiele werden geladen …") }),
@@ -2666,7 +2885,7 @@ h(Tx, { tone: "danger", children: t("Sicherungen konnten nicht geladen werden.")
 viewReady && hasItems && data.backupsAt ? h(Tx, { size: "hint", tone: "warning", children: t("Angezeigte Sicherungen sind möglicherweise veraltet.") + " · " + fmtEpoch(data.backupsAt) }) : null,
 h(Button2, { title: t("Erneut versuchen"), focusKey: "bkRetryList", action: () => refresh(true) })
 ] }) : null,
-!viewReady ? (listErrorActive ? null : offline ? offlineRetry() : h(Panel, { children: [h(Tx, { children: t("Sicherungen werden geladen …") }), h(Button2, { title: t("Aktualisieren"), focusKey: "bkLoadingRefresh", action: () => refresh(true) })] }))
+!viewReady ? (listErrorActive ? null : offline ? offlineRetry() : h(Panel, { children: h(Tx, { children: t("Sicherungen werden geladen, bitte warten") }) }))
 : hasItems ? h(VirtualList, { ref: bkListRef, data: arr, keyExtractor: bkKey, numColumns: 3, itemHeight: 170, rowGap: 16, columnGap: 16, maxItemsPerFrame: 3, renderItem: bkRenderRef.current })
 : (!listErrorActive ? h(Panel, { children: [h(Tx, { children: filtered ? t("Keine Einträge.") : t("Keine Sicherungen vorhanden.") }), !filtered ? h(Button2, { title: t("Aktualisieren"), focusKey: "bkEmptyRefresh", action: () => refresh(true) }) : null] }) : null)
 ] });
@@ -2684,6 +2903,11 @@ parts.push(b.protected ? "Geschützt" : "Löschschutz inaktiv");
 if (running) parts.push("Spiel läuft");
 const bad = missing || corrupt;
 const good = !bad && b.integrity_status === "verified";
+const allMirrors = [];
+if (b.mirror) allMirrors.push(b.mirror);
+for (const m of (b.extra_mirrors || [])) if (m) allMirrors.push(m);
+const hasBadMirror = allMirrors.some((m) => m.verified !== true);
+const mirrorText = allMirrors.length ? allMirrors.map((m) => destination2(m.destination) + " · " + t(m.verified ? "Geprüft" : "Ungeprüft") + (m.fallback_from ? " (" + t("Ersatz") + " " + destination2(m.fallback_from) + ")" : "")).join(" · ") : t("Keiner");
 const canMutate = !locked && !listErrorActive && !data.backupsIncomplete;
 const canRestore = canMutate && !bad && b.integrity_status === "verified" && b.payload_available !== false && !running;
 return hs(F, { children: [
@@ -2700,13 +2924,15 @@ hs(Tx, { size: "hint", children: [formatBytes2(b.size_bytes), " · ", destinatio
 hs(Tx, { size: "hint", children: [t("Ursprüngliche Größe"), ": ", formatBytes2(b.size_uncompressed_bytes)] }),
 hs(Tx, { size: "hint", children: [t("Auslöser"), ": ", b.trigger || t("Unbekannt"), " · ", t("Notiz"), ": ", b.note || t("Keine")] }),
 hs(Tx, { size: "hint", children: ["SHA-256: ", b.checksum || t("Unbekannt")] }),
-hs(Tx, { size: "hint", children: [t("Spiegel"), ": ", b.mirror ? `${destination2(b.mirror.destination)} · ${t(b.mirror.verified ? "Geprüft" : "Ungeprüft")}` : t("Keiner")] }),
+hs(Tx, { size: "hint", children: [t("Spiegel"), ": ", mirrorText] }),
+Array.isArray(b.mirror_errors) && b.mirror_errors.length ? h(Tx, { tone: "warning", size: "hint", children: t("{0} fehlgeschlagen", b.mirror_errors.length) + " · " + b.mirror_errors.map((e) => destination2(e.destination) + " (" + e.error_code + ")").join(" · ") }) : null,
 b.payload_available === false || b.integrity_status === "missing" ? h(Tx, { tone: "danger", size: "hint", children: t("Die Sicherungsdatei fehlt – Wiederherstellen ist nicht möglich.") }) : null,
 b.integrity_status === "corrupt" ? h(Tx, { tone: "danger", size: "hint", children: t("Die Sicherung ist beschädigt – Wiederherstellen ist nicht möglich.") }) : null,
 running ? h(Tx, { tone: "warning", size: "hint", children: t("Das Spiel läuft gerade und muss zuerst geschlossen werden.") }) : null,
 listErrorActive ? h(Tx, { tone: "warning", size: "hint", children: t("Sicherungen konnten nicht geladen werden.") + " · " + (data.backupsError || "") }) : null,
 hs(View2, { style: { flexDirection: "row", gap: ~18~, flexWrap: "wrap" }, children: [
 canMutate ? h(Button2, { title: t("Integrität prüfen"), focusKey: "bkVerify", action: () => act("verify_backup", { backup_id: b.backup_id }) }) : h(DimButton, { title: t("Integrität prüfen") }),
+canMutate && hasBadMirror && gdbHas("repair_backup_mirrors") ? h(Button2, { title: t("Kopien reparieren"), focusKey: "bkRepair", action: () => act("repair_backup_mirrors", { backup_id: b.backup_id }) }) : null,
 canMutate ? h(Button2, { title: b.protected ? t("Schutz entfernen") : t("Schützen"), focusKey: "bkProtect", action: () => act("protect_backup", { backup_id: b.backup_id, protected: !b.protected }) }) : h(DimButton, { title: b.protected ? t("Schutz entfernen") : t("Schützen") }),
 canRestore ? h(Button2, { title: t("Wiederherstellen"), focusKey: "bkRestore", action: () => confirmAction("restore_backup", b) }) : h(DimButton, { title: t("Wiederherstellen") }),
 canMutate && !b.protected ? h(DangerButton, { title: t("Sicherung löschen"), focusKey: "bkDelete", action: () => confirmAction("delete_backup", b) }) : h(DimButton, { title: t("Sicherung löschen") }),
@@ -2779,6 +3005,7 @@ running ? h(Tx, { tone: "warning", size: "hint", children: t("Das Spiel läuft g
 
 const renderBackupsTab = () => {
 if (selected || (backup && !viewReady)) return renderBackupDetail(selected || backup);
+if (!viewReady && !listErrorActive && !offline) return h(Panel, { children: h(Tx, { children: t("Sicherungen werden geladen, bitte warten") }) });
 const hasItems = data.backups.length > 0;
 const restoreDisabledReason = !online ? t("Sicherungsdienst nicht erreichbar") : updBusyNow ? t("Update läuft – andere Aktionen sind gesperrt.") : planBusy ? t("Vorschau wird vorbereitet …") : locked ? t("Bitte kurz warten, ein Vorgang läuft") : listErrorActive ? t("Sicherungen konnten nicht geladen werden.") : data.backupsIncomplete ? t("Sicherungsliste unvollständig – bitte erneut prüfen.") : !viewReady ? t("Sicherungen werden geladen …") : !hasItems ? t("Keine Sicherungen vorhanden.") : "";
 return hs(F, { children: [
@@ -2788,7 +3015,7 @@ h(Tx, { size: "hero", children: t("Alle Sicherungen") }),
 h(Tx, { size: "hint", children: viewReady ? t("{0} Sicherungen", data.total || data.backups.length) + (data.backupsIncomplete ? " · " + t("unvollständig") : "") : offline ? t("Dienst offline") : listErrorActive ? t("Sicherungen konnten nicht geladen werden.") : t("Lädt …") })
 ] }),
 hs(View2, { style: { flexDirection: "row", alignItems: "center", gap: ~18~, flexWrap: "wrap" }, children: [
-h(Button2, { title: t("Suchen und filtern"), focusKey: "bkFilterOpen", nextFocusDown: filterOpen === "b" ? "bkFilterQ" : void 0, action: () => openFilter("b") }),
+h(Button2, { title: t("Suchen"), focusKey: "bkFilterOpen", nextFocusUp: "navTab2", nextFocusDown: filterOpen === "b" ? "bkFilterQ" : void 0, action: () => openFilter("b") }),
 (!locked && viewReady && online && !updBusyNow && !planBusy) ? h(Button2, { title: t("Externe Sicherungen suchen"), focusKey: "bkFindExternal", action: searchExternalBackups }) : h(DimButton, { title: t("Externe Sicherungen suchen") }),
 !restoreDisabledReason ? h(Button2, { title: t("Alle wiederherstellen"), focusKey: "bkRestoreAll", action: prepareRestoreAll }) : h(DimButton, { title: t("Alle wiederherstellen") }),
 h(DeleteAllButton, { title: t("Alle Sicherungen löschen"), focusKey: "bkDeleteAll", nextFocusDown: void 0, disabled: locked || !viewReady || !hasItems || listErrorActive || data.backupsIncomplete, action: () => {
@@ -2808,19 +3035,8 @@ bkActive ? h(Tx, { size: "hint", tone: "accent", children: t("Treffer: {0} von {
 filterOpen === "b" ? h(Panel, { children: [
 hs(View2, { style: { flexDirection: "row", gap: ~12~, flexWrap: "wrap" }, children: [
 h(Button2, { title: t("Suchbegriff") + ": " + (bkF.q || "–"), focusKey: "bkFilterQ", action: () => enterText({ title: t("Suchbegriff"), text: bkF.q, maxLength: 60 }, (v) => setBF({ q: v.trim() })) }),
-h(Button2, { title: t("Alle"), active: bkF.mode === "all", focusKey: "bkFM_all", action: () => setBF({ mode: "all" }) }),
-h(Button2, { title: t("Geschützt"), active: bkF.mode === "protected", focusKey: "bkFM_protected", action: () => setBF({ mode: "protected" }) }),
-h(Button2, { title: t("Probleme"), active: bkF.mode === "problems", focusKey: "bkFM_problems", action: () => setBF({ mode: "problems" }) })
-] }),
-hs(View2, { style: { flexDirection: "row", gap: ~12~, flexWrap: "wrap" }, children: [
-...["all", "m2", "usb", "internal", "local"].map((tgt) => h(Button2, { title: tgt === "all" ? t("Ziel") + ": " + t("Alle") : destination2(tgt), active: bkF.target === tgt, focusKey: "bkFT_" + tgt, action: () => setBF({ target: tgt }) }, tgt))
-] }),
-hs(View2, { style: { flexDirection: "row", gap: ~12~, flexWrap: "wrap" }, children: [
-h(Button2, { title: t("Datum"), active: bkF.sort === "date", focusKey: "bkFS_date", action: () => setBF({ sort: "date" }) }),
-h(Button2, { title: t("Name"), active: bkF.sort === "name", focusKey: "bkFS_name", action: () => setBF({ sort: "name" }) }),
-h(Button2, { title: t("Filter zurücksetzen"), focusKey: "bkFReset", action: () => setBF({ q: "", mode: "all", target: "all", sort: "date" }) })
-] }),
-h(Tx, { size: "hint", tone: "accent", children: t("Treffer: {0} von {1}", bkView.length, bkAll.length) })
+h(Button2, { title: t("Suche beenden"), focusKey: "bkFEnd", action: () => closeFilter(true) })
+] })
 ] }) : null,
 renderBackupsList(bkView)
 ] });
@@ -2832,11 +3048,10 @@ const inst = sel.installed;
 let firstActionKey = "";
 for (let i = 0; i < sel.saves.length; i++) {
 const s = sel.saves[i], c = reChecks[s.title_id + "|" + inst.title_id];
-const ok = !!(c && c.transfer_supported && c.native_transfer?.supported !== false);
-const failed = !!(c && c.status === "error");
+const ri = reCompatInfo(c);
 const backup = s.last_backup_id ? { backup_id: s.last_backup_id, title_id: s.title_id, game_name: s.name, user_id: s.user_id, platform: s.platform, region: s.region } : null;
-if (ok && !locked && backup) { firstActionKey = "rePort_" + i; break; }
-if (failed) { firstActionKey = "reRetry_" + i; break; }
+if (ri.canPort && !locked && backup) { firstActionKey = "rePort_" + i; break; }
+if (ri.state === "error") { firstActionKey = "reRetry_" + i; break; }
 }
 return hs(F, { children: [
 hs(View2, { style: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: ~24~ }, children: [
@@ -2857,30 +3072,29 @@ h(Tx, { size: "section", children: t("Spielstände mit anderer Title-ID") })
 ...sel.saves.map((s, idx) => {
 const k = s.title_id + "|" + inst.title_id;
 const c = reChecks[k];
-const ok = !!(c && c.transfer_supported && c.native_transfer?.supported !== false);
-const failed = !!(c && c.status === "error");
-const tone = !c ? "normal" : failed || !ok || c.status === "incompatible" || c.status === "unsupported" ? "danger" : c.status === "confirmed" ? "accent" : "normal";
-const statusText = !c ? t("Wird geprüft …") : failed ? (t("Prüfung fehlgeschlagen") + " · " + reasonLabel(c.reason_key, t)) : ok ? (compatLabel(c.status, t) + (c.status === "unknown" ? " · " + t("Nicht im Spiel getestet") : "")) : (t("Nicht unterstützt") + (c.status === "incompatible" ? " · " + compatLabel(c.status, t) : ""));
+const ri = reCompatInfo(c);
+const tone = ri.tone;
+const statusText = reCompatLabel(ri.state, t) + (ri.state === "unsupported" && c && (c.native_transfer?.reason_key || c.reason_key) ? " · " + reasonLabel(c.native_transfer?.reason_key || c.reason_key, t) : "");
 const stale = reStale && !!c ? " · " + t("Wird aktualisiert …") : "";
 const backup = s.last_backup_id ? { backup_id: s.last_backup_id, title_id: s.title_id, game_name: s.name, user_id: s.user_id, platform: s.platform, region: s.region } : null;
-return h(motion.View, { focusKey: "reRow_" + idx, onPress: () => {}, whileFocus: lift, transition: focusTransition, style: (st) => [{ borderRadius: ~24~, borderWidth: 3, borderColor: "transparent" }, st.focused ? { borderColor: "#FFFFFF" } : null], children: h(Panel, { children: [
+return h(View2, { style: { borderRadius: ~24~, borderWidth: 0, borderColor: "transparent" }, children: h(Panel, { children: [
 hs(Tx, { children: [t("Herkunftsregion"), ": ", regionName(s.region) || t("Unbekannt"), " · ", t("Title-ID"), ": ", s.title_id, " · ", t("Profil"), ": ", s.user_id || "–"] }),
 hs(Tx, { size: "hint", children: [t("Datum und Uhrzeit"), ": ", fmtSaveTime(s.save_mtime), " · ", t("Speichergröße"), ": ", formatBytes2(s.save_size_bytes)] }),
-hs(Tx, { tone, size: "hint", children: [t("Kompatibilitätsstatus"), ": ", statusText, stale, c && !ok && !failed && c.native_transfer?.reason_key ? " · " + reasonLabel(c.native_transfer.reason_key, t) : ""] }),
+hs(Tx, { tone, size: "hint", children: [t("Kompatibilitätsstatus"), ": ", statusText, stale] }),
 c && c.compatibility_record?.limitations ? hs(Tx, { size: "hint", children: [t("Test"), ": ", c.compatibility_record.tested_at || "–", " · ", c.compatibility_record.limitations] }) : null,
 hs(View2, { style: { flexDirection: "row", gap: ~18~, flexWrap: "wrap", alignItems: "center" }, children: [
-ok && !locked && backup ? h(Button2, { title: t("Portieren"), focusKey: "rePort_" + idx, action: () => openPort(backup, inst.title_id) }) : null,
-ok && !backup ? h(Tx, { size: "hint", children: t("Keine Sicherung vorhanden – bitte zuerst eine Sicherung dieses Spielstands erstellen.") }) : null,
-failed ? h(Button2, { title: t("Erneut versuchen"), focusKey: "reRetry_" + idx, action: () => { const next = { ...reChecksRef.current }; delete next[k]; reChecksRef.current = next; setReChecks(next); setReRetryTick((v) => v + 1); } }) : null,
-!ok && c && !failed ? h(Tx, { tone: "danger", size: "hint", children: t("Nicht unterstützte Konvertierung") }) : null
+ri.canPort && !locked && backup ? h(Button2, { title: t("Portieren"), focusKey: "rePort_" + idx, action: () => openPort(backup, inst.title_id) }) : null,
+ri.canPort && !backup ? h(Tx, { size: "hint", children: t("Keine Sicherung vorhanden – bitte zuerst eine Sicherung dieses Spielstands erstellen.") }) : null,
+ri.state === "error" ? h(Button2, { title: t("Erneut versuchen"), focusKey: "reRetry_" + idx, action: () => { const next = { ...reChecksRef.current }; delete next[k]; reChecksRef.current = next; setReChecks(next); setReRetryTick((v) => v + 1); } }) : null,
+ri.state === "unavailable" ? h(Button2, { title: t("Datenbank aktualisieren"), focusKey: "reGdbUpdate_" + idx, action: () => updateGamedb(false) }) : null
 ] })
 ] }) }, s.title_id + "|" + s.user_id + "|" + idx);
 })
 ] });
 };
 const renderReRegion = () => {
-const groups = reGroups;
-const sel = reSel ? groups.find((g) => g.installed.title_id === reSel) : null;
+const groups = reView;
+const sel = reSel && fullBackupReady ? groups.find((g) => g.installed.title_id === reSel) : null;
 if (sel) return renderReRegionDetail(sel);
 const reHasRollback = !!(!portDirty && lastPort && lastPort.snapshot_dir);
 const regErr = data.errors?.games || "";
@@ -2891,16 +3105,33 @@ h(Tx, { size: "hero", children: t("Re-Region") }),
 reHasRollback ? hs(Tx, { size: "hint", children: [t("Letzte Portierung"), ": ", lastPort.backup_title_id || "", " → ", lastPort.target_title_id || "", " · ", lastPort.created_at || ""] }) : h(Tx, { size: "hint", children: t("Saves mit abweichender Title-ID zur installierten Version") })
 ] }),
 hs(View2, { style: { flexDirection: "row", alignItems: "center", gap: ~18~, flexWrap: "wrap" }, children: [
-!locked ? h(Button2, { title: t("Aktualisieren"), focusKey: "reRefresh", action: () => { reChecksEpoch.current++; reInFlightRef.current = {}; reNeedAllRef.current = true; setReStale(true); setReRefreshTick((v) => v + 1); refresh(true); } }) : h(DimButton, { title: t("Aktualisieren") }),
+h(Button2, { title: t("Suchen"), focusKey: "reFilterOpen", nextFocusUp: "navTab3", nextFocusDown: focusFirstReRegion, nextFocusRight: !locked ? "reRefresh" : void 0, action: () => openFilter("r") }),
+!locked ? h(Button2, { title: t("Aktualisieren"), focusKey: "reRefresh", nextFocusLeft: "reFilterOpen", action: () => { reChecksEpoch.current++; reInFlightRef.current = {}; reNeedAllRef.current = true; setReStale(true); setReRefreshTick((v) => v + 1); refresh(true); } }) : h(DimButton, { title: t("Aktualisieren") }),
 (!locked && reHasRollback) ? h(Button2, { title: t("Portierung zurückrollen"), focusKey: "reRollback", action: () => openConfirm({ method: "rollback_region", b: lastPort, users: [] }) }) : h(DimButton, { title: t("Portierung zurückrollen") })
 ] })
 ] }),
-!data.games ? h(Panel, { children: [
-h(Tx, { tone: regErr || !online && connState === "offline" ? "danger" : "normal", children: regErr ? t("Spiele konnten nicht geladen werden.") + " · " + regErr : (!online && connState === "offline") ? t("Dienst offline") : t("Spiele werden geladen …") }),
+reActive ? h(Tx, { size: "hint", tone: "accent", children: t("Treffer: {0} von {1}", reView.length, reGroups.length) }) : null,
+filterOpen === "r" ? h(Panel, { children: [
+hs(View2, { style: { flexDirection: "row", gap: ~12~, flexWrap: "wrap" }, children: [
+h(Button2, { title: t("Suchbegriff") + ": " + (rF.q || "–"), focusKey: "reFilterQ", action: () => enterText({ title: t("Suchbegriff"), text: rF.q, maxLength: 60 }, (v) => setRF({ q: v.trim() })) }),
+h(Button2, { title: t("Suche beenden"), focusKey: "reFEnd", action: () => closeFilter(true) })
+] })
+] }) : null,
+data.games && !regErr && !fullBackupReady ? h(Panel, { children: [
+h(Tx, { tone: "warning", children: fullBackupMessage }),
+!backupSelectDisabled && !regErr ? h(Button2, { title: t("Alle sichern"), focusKey: "reFullBackup", action: () => setConfirm({ method: "backup_select", b: { backup_id: "__batch__", game_name: "", user_id: "", created_at: "" }, users: [] }) }) : h(DimButton, { title: t("Alle sichern") }),
+backupSelectDisabled ? h(Tx, { size: "hint", children: backupSelectDisabled }) : null
+] }) : null,
+gdb.info && gdb.info.available === false ? h(Panel, { children: [
+h(Tx, { tone: "warning", children: t("Datenbank nicht verfügbar") }),
+h(Tx, { size: "hint", children: gdb.infoError || t("Datenbank nicht verfügbar") }),
+online && gdbHas("install_gamedb_update") ? h(Button2, { title: t("Datenbank aktualisieren"), autoFocus: true, focusKey: "reGdbUpdate", action: () => updateGamedb(false) }) : null
+] }) : !data.games ? h(Panel, { children: [
+h(Tx, { tone: regErr || !online && connState === "offline", children: regErr ? t("Spiele konnten nicht geladen werden.") + " · " + regErr : (!online && connState === "offline") ? t("Dienst offline") : t("Spiele werden geladen …") }),
 (!online && connState === "offline") ? h(Tx, { size: "hint", children: t("Prüfe die Verbindung zum Sicherungsdienst und versuche es erneut.") }) : null,
 h(Button2, { title: regErr || (!online && connState === "offline") ? t("Erneut versuchen") : t("Aktualisieren"), focusKey: "reLoadingRefresh", action: () => refresh(true) })
-] }) : groups.length ? h(VirtualList, { ref: reListRef, data: groups, keyExtractor: reKey, numColumns: 3, itemHeight: 182, rowGap: 16, columnGap: 16, maxItemsPerFrame: 3, renderItem: reRenderRef.current })
-: h(Panel, { children: [h(Tx, { children: t("Keine Spielstände mit abweichender Title-ID gefunden.") }), h(Button2, { title: t("Aktualisieren"), focusKey: "reEmptyRefresh", action: () => refresh(true) })] })
+] }) : !fullBackupReady ? null : groups.length ? h(VirtualList, { ref: reListRef, data: groups, keyExtractor: reKey, numColumns: 3, itemHeight: 182, rowGap: 16, columnGap: 16, maxItemsPerFrame: 3, renderItem: reRenderRef.current })
+: h(Panel, { children: [h(Tx, { children: rF.q ? t("Keine Einträge.") : t("Keine Spielstände mit abweichender Title-ID gefunden.") }), h(Button2, { title: t("Aktualisieren"), focusKey: "reEmptyRefresh", action: () => refresh(true) })] })
 ] });
 };
 
@@ -2920,7 +3151,8 @@ const supported = gdbHas("get_gamedb_info");
 return h(Panel, { children: [
 hs(View2, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: ~18~ }, children: [
 h(Tx, { size: "section", children: t("Spiele-Datenbank") }),
-!gdb.infoLoading && !locked && !configBusy && supported ? h(Button2, { title: t("Aktualisieren"), focusKey: "gdbRefresh", action: () => { const k = (manager.focused && manager.focused.props && manager.focused.props.focusKey) || ""; if (k) focusAfterRef.current = { keys: [k] }; loadGdbInfo(true); } }) : h(DimButton, { title: t("Aktualisieren") })
+!gdb.infoLoading && !locked && !configBusy && supported ? h(Button2, { title: t("Aktualisieren"), focusKey: "gdbRefresh", action: () => { const k = (manager.focused && manager.focused.props && manager.focused.props.focusKey) || ""; if (k) focusAfterRef.current = { keys: [k] }; loadGdbInfo(true); } }) : h(DimButton, { title: t("Aktualisieren") }),
+!gdb.infoLoading && !locked && !configBusy && supported && gdbHas("install_gamedb_update") ? h(Button2, { title: t("Datenbank aktualisieren"), focusKey: "gdbUpdate", action: () => updateGamedb(false) }) : h(DimButton, { title: t("Datenbank aktualisieren") })
 ] }),
 !supported ? h(Tx, { tone: "warning", size: "hint", children: t("Spiele-Datenbank wird von diesem Agenten nicht unterstützt.") }) : null,
 gdb.infoLoading ? h(Tx, { size: "hint", children: t("Datenbank wird geladen …") }) : null,
@@ -2931,6 +3163,7 @@ gi.available ? hs(F, { children: [
 hs(Tx, { size: "hint", children: [t("Version"), ": ", gi.db_version || "–", " · ", t("Schema"), ": ", gi.schema_version || "–", " · ", t("Erstellt"), ": ", gi.generated_at || "–"] }),
 hs(Tx, { size: "hint", children: [t("Quelle"), ": ", gi.source?.name || "–", " (", gi.source?.license || "–", ") · ", t("Größe"), ": ", formatBytes2(gi.database_size_bytes || 0)] }),
 hs(Tx, { size: "hint", children: [t("Spiele"), ": ", gi.counts?.games ?? "–", " · ", t("Releases"), ": ", gi.counts?.releases ?? "–", " · ", t("Titel"), ": ", gi.counts?.titles ?? "–"] }),
+gi.compat ? hs(Tx, { size: "hint", children: [t("Kompatibilität"), ": ", gi.compat.entries ?? 0, " · ", t("{0} ausstehend", gi.compat.sync_pending ?? 0)] }) : null,
 hs(Tx, { size: "hint", children: [t("Cover-Cache"), ": ", gi.cover_cache?.files ?? 0, " ", t("Dateien"), " · ", formatBytes2(gi.cover_cache?.bytes || 0)] })
 ] }) : null,
 hs(View2, { style: { flexDirection: "row", gap: ~18~, flexWrap: "wrap" }, children: [
@@ -3000,6 +3233,15 @@ const focusHint = (key, children) => h(motion.View, { focusKey: key, onPress: ()
 const renderSettings = () => h(FocusScope, { wrap: true, children: renderSettingsBody() });
 const renderSettingsBody = () => {
 const stInfo = getStorageInfo();
+const selectedDests = config ? ((Array.isArray(config.backup_destinations) && config.backup_destinations.length ? config.backup_destinations : [config.backup_destination]).filter(Boolean)) : [];
+const toggleDestination = (opt) => {
+if (!config || configBusy) return;
+let next = selectedDests.includes(opt) ? selectedDests.filter((x) => x !== opt) : selectedDests.concat([opt]);
+if (!next.length) { setMessage(t("Mindestens ein Speicherziel auswählen.")); return; }
+if (opt === "local") next = ["local"]; else next = next.filter((x) => x !== "local");
+const kf = currentFocus(); setSettingsMenu(null);
+patchConfigPatch({ backup_destinations: next, backup_destination: next[0] }, kf || ("dest_" + opt));
+};
 const relParas = releaseText(upd.changelog || "");
 const preview = trimWords(relParas.join(" "), 360);
 const supportedGdb = gdbHas("get_gamedb_info");
@@ -3101,11 +3343,7 @@ hs(Tx, { size: "hint", children: [t("GUI-Version"), ": v", APP_VERSION] }),
 hs(Tx, { size: "hint", children: [t("Agent-Version"), ": ", status?.service?.backend_version || "–"] }),
 ...stInfo.lines.map((l, i) => h(Tx, { size: "hint", children: l }, i)),
 stInfo.warning ? h(Tx, { tone: "warning", size: "hint", children: stInfo.warning }) : null,
-focusHint("aboutLanguage", [t("Backend-Sprache"), ": ", config?.language || "–"]),
-hs(Tx, { size: "hint", children: [t("Absturzsicherung"), ": ", config ? yes(config.backup_on_crash) : "–", " (", t("experimentell"), ")"] }),
 focusHint("aboutReRegion", [t("Re-Region"), ": Beta · ", t(PORT_HINT)]),
-h(Tx, { size: "hint", children: t("Komprimierung: immer ZIP; Schalter ohne Wirkung.") }),
-h(Tx, { size: "hint", children: t("Benachrichtigungswunsch ist gespeichert; keine System-Push-Meldungen.") }),
 data.warnings.length > 0 ? hs(F, { children: [
 h(Tx, { tone: "danger", children: t("Konfigurationswarnungen") }),
 ...data.warnings.map((w, i) => focusHint("warning_" + i, [w.field || "", ": ", w.message || w.reason || JSON.stringify(w)]))
@@ -3114,6 +3352,10 @@ aboutClose("aboutClose")
 ] });
 return hs(F, { children: [
 h(Tx, { size: "hero", children: t("Einstellungen") }),
+h(Tx, { size: "section", children: t("Datenbank, Updates und Über") }),
+config || !data.errors?.config ? panelRow("gamedb", "rowPanelGamedb", t("Spiele-Datenbank"), supportedGdb ? (gdb.info?.available ? t("Verfügbar") : gdb.infoLoading ? t("Lädt …") : t("Nicht verfügbar")) : t("Nicht unterstützt")) : null,
+panelRow("updates", "rowPanelUpdates", t("Updates"), upd.status === "available" ? t("Verfügbar") + " · v" + updVer : upd.status === "checking" || upd.status === "downloading" ? updText + (upd.percent ? " " + upd.percent + " %" : "") : t("Installiert: {0}", "v" + APP_VERSION)),
+panelRow("about", "rowPanelAbout", t("Über SaveGuard"), "GUI v" + APP_VERSION + " · " + t("Agent-Version") + " " + (status?.service?.backend_version || "-")),
 !online || cfgBlockReason ? h(Tx, { tone: "warning", size: "hint", focusKey: "cfgBlockedHint", children: cfgBlockReason || t("Nur lesbar – Verbindung fehlt") }) : null,
 h(Tx, { size: "section", children: t("Automatische Sicherung") }),
 config ? hs(F, { children: [
@@ -3125,12 +3367,26 @@ settingRow("toggle_only_changed_saves", t("Nur geänderte Spielstände"), yes(co
 settingRow("toggle_fallback_enabled", t("Ersatzziel verwenden"), yes(config.fallback_enabled), boolOptions("toggle_fallback_enabled", "fallback_enabled")),
 settingRow("rowMinPlaytime", t("Mindestspielzeit"), config.minimum_playtime_minutes === 0 ? t("Keine Mindestspielzeit") : config.minimum_playtime_minutes + " " + t("Min."), [0, 5, 10, 15, 30, 60].concat([0, 5, 10, 15, 30, 60].includes(config.minimum_playtime_minutes) ? [] : [config.minimum_playtime_minutes]).map((v) => optButton("rowMinPlaytime", v, v === 0 ? t("Keine Mindestspielzeit") : v + " " + t("Min."), config.minimum_playtime_minutes)).concat([h(Button2, { title: t("Eigener Wert …"), focusKey: "opt_rowMinPlaytime_custom", action: () => { if (configBusy) return; setSettingsPanel(null); setCustomEdit({ row: "rowMinPlaytime", key: "minimum_playtime_minutes", min: 0, max: 1440, value: config.minimum_playtime_minutes }); } }, "custom")])),
 h(Tx, { size: "section", children: t("Speicher") }),
-settingRow("rowDest", t("Speicherziel"), destination2(config.backup_destination), targets.map((opt) => optButton("rowDest", opt, destination2(opt), config.backup_destination, destOptionNote(opt)))),
-settingRow("rowFallback", t("Ersatzziel"), destination2(config.fallback_destination), ["none"].concat(targets.filter((x) => x !== config.backup_destination)).map((opt) => optButton("rowFallback", opt, destination2(opt), config.fallback_destination, destOptionNote(opt)))),
-config.fallback_destination === config.backup_destination ? h(Tx, { tone: "danger", size: "hint", children: t("Ziel und Ersatzziel müssen verschieden sein.") }) : null,
+h(Tx, { children: t("Speicherziele") }),
+...targets.map((opt) => { const sel = selectedDests.includes(opt); return h(Button2, { key: "destOpt_" + opt, title: (sel ? "[x] " : "[ ] ") + destination2(opt), active: sel, focusKey: "dest_" + opt, action: () => toggleDestination(opt) }); }),
+settingRow("rowFallback", t("Ersatzziel"), destination2(config.fallback_destination), ["none"].concat(targets.filter((x) => !selectedDests.includes(x))).map((opt) => optButton("rowFallback", opt, destination2(opt), config.fallback_destination, destOptionNote(opt)))),
+selectedDests.includes(config.fallback_destination) ? h(Tx, { tone: "danger", size: "hint", children: t("Ziel und Ersatzziel müssen verschieden sein.") }) : null,
 h(Panel, { children: [
 h(Tx, { size: "section", children: t("Speicherinformationen") }),
-...stInfo.lines.map((l, i) => h(Tx, { size: "hint", children: l }, i)),
+...(data.errors?.storage ? [h(Tx, { tone: "danger", size: "hint", children: t("Nicht verfügbar") })] : ["m2", "usb", "internal", "local"].map((k) => {
+const raw = data.storage?.destinations?.[k];
+const sd = raw || (k === "local" && data.storage?.local ? { ...data.storage.local, available: true, writable: true } : null);
+if (!sd) return h(Tx, { key: "si_" + k, size: "hint", children: [destination2(k), ": ", t("Unbekannt")] });
+if (!sd.available) return h(Tx, { key: "si_" + k, size: "hint", children: [destination2(k), ": ", t("Nicht angeschlossen")] });
+const tot = Number(sd.total_bytes), free = Number(sd.free_bytes);
+if (!(tot > 0) || !Number.isFinite(free) || free < 0) return h(Tx, { key: "si_" + k, size: "hint", children: [destination2(k), ": ", t("Unbekannt")] });
+const used = Math.max(0, Math.min(tot, tot - free)), pct = Math.max(0, Math.min(100, Math.round(used * 100 / tot)));
+return hs(View2, { key: "si_" + k, style: { gap: ~6~ }, children: [
+h(Tx, { children: destination2(k) }),
+h(Tx, { size: "hint", children: [t("Gesamt"), ": ", formatBytes2(tot), " · ", t("Frei"), ": ", formatBytes2(free), " · ", t("Belegt"), ": ", formatBytes2(used), " (", pct, " %)"] }),
+h(View2, { style: { height: ~10~, borderRadius: 9999, backgroundColor: "#111525", overflow: "hidden" }, children: h(View2, { style: { height: ~10~, borderRadius: 9999, backgroundColor: pct > 90 ? "#FF9BA7" : "#A4A6FF", width: pct + "%" } }) })
+] });
+})),
 stInfo.warning ? h(Tx, { tone: "warning", size: "hint", children: stInfo.warning }) : null
 ] }),
 h(Tx, { size: "section", children: t("Aufbewahrung") }),
@@ -3142,7 +3398,6 @@ settingRow("toggle_verify_integrity", t("Integrität automatisch prüfen"), yes(
 h(Tx, { size: "section", children: t("Bedienung und Sprache") }),
 config ? hs(F, { children: [
 settingRow("rowNotify", t("Benachrichtigungswunsch (nur gespeichert)"), { all: t("Alle"), errors: t("Nur Fehler"), none: t("Aus") }[config.notifications] || config.notifications, [["all", t("Alle")], ["errors", t("Nur Fehler")], ["none", t("Aus")]].map(([v, label]) => optButton("rowNotify", v, label, config.notifications))),
-h(Tx, { size: "hint", children: t("Benachrichtigungswunsch ist gespeichert; keine System-Push-Meldungen.") }),
 settingRow("toggle_logging", t("Protokoll aktivieren"), yes(config.logging), boolOptions("toggle_logging", "logging"))
 ] }) : null,
 hs(View2, { style: { gap: ~4~ }, children: [
@@ -3152,33 +3407,6 @@ h(Button2, { title: t("Systemsprache (automatisch)"), active: languagePreference
 ...Object.entries(languages).map(([code, name]) => h(Button2, { title: name, active: languagePreference === code, focusKey: "opt_lang_" + code, action: () => pickSetting("rowLanguage", code, languagePreference) }, code))
 ] }) : null
 ] }),
-languagePreference === "auto" && !systemLanguage(systemTag) ? h(Tx, { size: "hint", children: t("Systemsprache nicht unterstützt; Englisch wird verwendet.") }) : null,
-h(Tx, { size: "hint", children: t("Backend-Meldungen können in einer anderen Sprache erscheinen.") }),
-hs(View2, { style: { gap: ~4~ }, children: [
-h(Row3, { label: t("Weniger Bewegung"), value: yes(reduceMotion), focusKey: "rowReduceMotion", selected: true, action: () => { if (settingsMenu === "rowReduceMotion") { setSettingsMenu(null); return; } setCustomEdit(null); setSettingsPanel(null); setSettingsMenu("rowReduceMotion"); } }),
-settingsMenu === "rowReduceMotion" ? hs(View2, { style: { gap: ~10~, paddingLeft: ~12~, paddingRight: ~4~ }, children: [true, false].map((v) => optButton("rowReduceMotion", v, yes(v), reduceMotion)) }) : null,
-rowStatus("rowReduceMotion")
-] }),
-h(Tx, { size: "section", children: t("Verbindung") }),
-h(Panel, { children: [
-hs(Tx, { size: "hint", children: [connection.base, " · Token ", connection.token ? t("gesetzt") : t("nicht gesetzt")] }),
-hs(Tx, { size: "hint", children: ["API ", data.version?.api_version || t("Unbekannt"), " · ", t("{0} verfügbare Methoden", data.capabilities?.methods?.length ?? 0)] }),
-!connLocked ? hs(View2, { style: { flexDirection: "row", gap: ~18~, flexWrap: "wrap" }, children: [
-h(Button2, { title: t("Standardverbindung"), focusKey: "connDefault", action: () => changeConnection(defaultBase, "") }),
-h(Button2, { title: t("Lokale Adresse ändern"), focusKey: "connAddr", action: () => enterText({ title: t("Lokale HTTP-Adresse mit Port"), text: connection.base, type: "url", maxLength: 64 }, (v) => {
-const base = localEndpoint(v);
-if (base) { const sameHost = base === connection.base; if (!sameHost && connection.token) setMessage(t("Adresse geändert – Token muss neu eingegeben werden.")); changeConnection(base, sameHost ? connection.token : ""); } else setMessage(t("Nur lokale IPv4-HTTP-Adresse mit Port zulässig"));
-}) }),
-h(Button2, { title: t("Token eingeben"), focusKey: "connToken", action: () => enterText({ title: t("Vorhandener LAN-Token"), type: "basic", password: true, maxLength: 64 }, (v) => {
-if (!v || /^[A-Za-z0-9_-]{16,64}$/.test(v)) changeConnection(connection.base, v); else setMessage(t("Ungültiger Token"));
-}) })
-] }) : hs(F, { children: [h(DimButton, { title: t("Standardverbindung") }), h(Tx, { size: "hint", tone: "warning", children: connLocked ? t("Bitte kurz warten, ein Vorgang läuft") : "" })] }),
-h(Tx, { size: "hint", children: t("LAN-Token wird nur im Arbeitsspeicher gehalten. Bei Token-Verbindung werden Platzhalter mit Initialen für Spielcover angezeigt.") })
-] }),
-h(Tx, { size: "section", children: t("Datenbank, Updates und Über") }),
-config || !data.errors?.config ? panelRow("gamedb", "rowPanelGamedb", t("Spiele-Datenbank"), supportedGdb ? (gdb.info?.available ? t("Verfügbar") : gdb.infoLoading ? t("Lädt …") : t("Nicht verfügbar")) : t("Nicht unterstützt")) : null,
-panelRow("updates", "rowPanelUpdates", t("Updates"), updText + (upd.latest ? " · v" + updVer : "")),
-panelRow("about", "rowPanelAbout", t("Über SaveGuard"), "GUI v" + APP_VERSION + " · " + t("Agent-Version") + " " + (status?.service?.backend_version || "–"))
 ] });
 };
 
@@ -3509,8 +3737,27 @@ h(Tx, { size: "hint", lines: 2, children: help })
 ] });
 };
 
+const focusFirstGame = () => {
+gameEntrySeqRef.current++;
+const list = data.games ? gameView(subGames) : [];
+if (list.length) {
+if (subList.current && subList.current.focusIndex(0)) return true;
+if (manager.focus("game_" + list[0].title_id)) return true;
+}
+return manager.focus("gameFilterOpen");
+};
+const focusFirstReRegion = () => {
+if (fullBackupReady && reView.length) {
+if (reListRef.current && reListRef.current.focusIndex(0)) return true;
+if (manager.focus("reCard_" + reView[0].installed.title_id)) return true;
+}
+if (manager.focus("reFilterOpen")) return true;
+if (manager.focus("reFullBackup")) return true;
+return false;
+};
+const navDown = tab === 0 ? (online ? "ovGoStorage" : (connState === "offline" ? "ovRetry" : "ovGoStorage")) : tab === 1 ? focusFirstGame : tab === 2 ? "bkFilterOpen" : tab === 3 ? focusFirstReRegion : void 0;
 liveRef.current = { t, lang, data, online, locked, planBusy, reChecks, lastPort, connection, formatBytes2, tab, gameId, profile, viewReady, subTab, subSel, openGame, openBackup, openRe, errors, listErrorActive, reStale, reduceMotion };
-const renderCtx = [lang, locked, online, planBusy, reduceMotion, connection.base, connection.token, listErrorActive, data.backupsIncomplete, viewReady, gameId || "", tab, errors.games || "", errors.backups || "", (data.games || []).filter((g) => g && g.running).map((g) => g.title_id).join(","), reStale].join("|");
+const renderCtx = [lang, locked, online, planBusy, reduceMotion, connection.base, connection.token, listErrorActive, data.backupsIncomplete, viewReady, gameId || "", tab, errors.games || "", errors.backups || "", (data.games || []).filter((g) => g && g.running).map((g) => g.title_id).join(","), reStale, fullBackupReady].join("|");
 if (renderCtxRef.current !== renderCtx) { renderCtxRef.current = renderCtx; gameRenderRef.current = buildGameRenderer(); bkRenderRef.current = buildBkRenderer(); reRenderRef.current = buildReRenderer(); }
 const pageChanged = pageAnimTabRef.current !== tab;
 if (pageChanged) pageAnimTabRef.current = tab;
@@ -3537,14 +3784,14 @@ hs(Tx, { size: "hint", children: ["GUI v", APP_VERSION, " · Backend ", status?.
 !modalOpen ? hs(F, { children: [
 hs(View2, { style: { flexDirection: "row", alignItems: "center", gap: ~18~ }, children: [
 h(KeyCap, { label: "L1" }),
-h(View2, { style: { flex: 1, flexDirection: "row", gap: ~12~, backgroundColor: "#111525", borderRadius: ~24~, padding: ~12~, borderWidth: ~2~, borderColor: "#323A50" }, children: tabs.map((label, i) => h(NavButton, { title: t(label), active: i === tab, action: () => navigate(i), focusKey: "navTab" + i }, label)) }),
+h(View2, { style: { flex: 1, flexDirection: "row", gap: ~12~, backgroundColor: "#111525", borderRadius: ~24~, padding: ~12~, borderWidth: ~2~, borderColor: "#323A50" }, children: tabs.map((label, i) => h(NavButton, { title: t(label), active: i === tab, action: () => navigate(i), focusKey: "navTab" + i, nextFocusDown: navDown }, label)) }),
 h(KeyCap, { label: "R1" })
 ] }),
 !modalOpen ? J.jsx(ScrollView2, { key: scrollKey, style: { flex: 1, minHeight: 0 }, children: hs(motion.View, { initial: { x: reduceMotion || !pageChanged ? 0 : ~18~ }, animate: { x: 0 }, transition: { type: "tween", duration: reduceMotion || !pageChanged ? 0 : 0.16, ease: "easeOut" }, style: { gap: ~24~, paddingBottom: ~24~ }, children: [
 renderBanners(),
 !confirm && !port && op && terminal(op.state) && (op.state !== "completed" || op.operation === "verify") ? hs(Panel, { children: [
 h(Tx, { size: "section", children: t("Letzter Vorgang") }),
-h(Tx, { tone: op.state === "completed" ? "accent" : "danger", children: jobText(op) }),
+h(Tx, { tone: op.state === "completed" ? "accent" : "danger", children: jobText2(op) }),
 op.operation === "verify" && op.result ? hs(Tx, { size: "hint", children: ["SHA-256: ", op.result.checksum_ok ? t("Ja") : t("Nein"), " · ", t("Archiv"), ": ", op.result.archive_ok ? t("Ja") : t("Nein"), " · ", t("Spiegel"), ": ", op.result.mirror_ok ? t("Ja") : t("Nein"), op.result.warnings?.length ? " · " + op.result.warnings.map((x) => cleanVal(x, t)).join(", ") : ""] }) : null,
 h(Button2, { title: t("Meldung schließen"), focusKey: "opClose", action: () => { const k = opFocusRef.current; opFocusRef.current = ""; setOp(null); if (k) focusAfterRef.current = { keys: [k] }; } })
 ] }) : null,
@@ -3563,6 +3810,28 @@ def audit_patch(text, nm, rep, block, is_c):
     """Audit 0.7.0 GUI fixes (findings 01-58 except 21)."""
     rep('manager.setProps(scope, props);\n});',
         'manager.setProps(scope, props);\nif (!parent) { manager.root.props.onBack = props.onBack; manager.root.props.onAction = props.onAction; }\n});')
+    rep('if (override != null) return this.focus(override);',
+        'if (override != null) return typeof override === "function" ? override(direction) : this.focus(override);')
+    rep('''if (scope.props.ends?.includes(direction)) return false;
+}
+return false;
+}
+press() {''', '''if (scope.props.ends?.includes(direction)) return false;
+}
+const f = current.frame;
+if (f && f.viewport && f.handle != null && (direction === "down" || direction === "up")) {
+const y = Math.max(0, Math.min(NativeUI.scrollTo(f.handle, NaN, NaN)[3], f.y + (direction === "down" ? 1 : -1) * f.viewport.height));
+if (y !== f.y) {
+f.y = y;
+NativeUI.scrollTo(f.handle, f.x, y);
+f.notify();
+return true;
+}
+}
+return false;
+}
+press() {''')
+
     rep('const winner = nearest ?? (scope.props.wrap ? findWrap(from, candidates, direction) : null);',
         'const winner = nearest ?? (scope.props.wrap && (direction === "up" || direction === "down") ? findWrap(from, candidates, direction) : null);')
     rep("""frame.x = toX;
@@ -3605,10 +3874,14 @@ def minify_js(text, nm):
     marker = 'var EXTRA_TR = '
     start = text.index(marker) + len(marker)
     rows, length = json.JSONDecoder().raw_decode(text[start:])
-    if any(len(row) != 9 or any('|' in value for value in row) for row in rows.values()):
-        raise ValueError('Translation row cannot be packed losslessly')
-    packed = json.dumps({k: '|'.join(v) for k, v in rows.items()}, ensure_ascii=False, separators=(',', ':'))
-    text = text[:start] + packed + ';for(var kTr in EXTRA_TR) EXTRA_TR[kTr]=EXTRA_TR[kTr].split("|")' + text[start + length:]
+    if all(isinstance(v, str) for v in rows.values()):
+        if any(v.count('|') != 8 for v in rows.values()):
+            raise ValueError('Packed translation row has unexpected separators')
+    else:
+        if any(len(row) != 9 or any('|' in value for value in row) for row in rows.values()):
+            raise ValueError('Translation row cannot be packed losslessly')
+        packed = json.dumps({k: '|'.join(v) for k, v in rows.items()}, ensure_ascii=False, separators=(',', ':'))
+        text = text[:start] + packed + ';for(var kTr in EXTRA_TR) EXTRA_TR[kTr]=EXTRA_TR[kTr].split("|")' + text[start + length:]
     try:
         (TEMP / f'v070_gdb_{nm}.pre.js').write_text(text, encoding='utf-8')
     except Exception:
@@ -3628,7 +3901,7 @@ def minify_js(text, nm):
 
 
 
-BASE_DROP = ['Abgebrochen: {0} Sicherungen erstellt, {1} fehlgeschlagen, {2} ausstehend', 'Abgebrochen: {0} wiederhergestellt, {1} fehlgeschlagen, {2} ausstehend', 'Fertig: {0} Sicherungen erstellt, {1} fehlgeschlagen', 'Fertig: {0} wiederhergestellt, {1} fehlgeschlagen', 'Keine Spiele mit Spielstand gefunden.', 'L1 / R1  Menü  ·  X  Auswahl  ·  O  Zurück', 'LAN-Token wird nur im Arbeitsspeicher gehalten. Bei LAN-Zugriff mit Token werden Platzhalter für Spielcover angezeigt.', 'Löschschutz aktiv', 'Nur Spiele mit Spielständen', 'Seite {0} / {1}', 'Sichere {0} von {1}: {2}', 'Spielstand wiederherstellen?', 'Spielstände sicher verwalten', 'Stelle {0} von {1} wieder her: {2}', 'Ungültige Antwort vom Sicherungsdienst', 'Weiter', 'Zeitüberschreitung bei {0}', '{0} Spiele', 'Letzter externer Erfolg: {0}', 'Benachrichtigungswunsch', 'Alle Spiele', 'Sprache', 'Leer']
+BASE_DROP = ['Absturzsicherung', 'Abgebrochen: {0} Sicherungen erstellt, {1} fehlgeschlagen, {2} ausstehend', 'Abgebrochen: {0} wiederhergestellt, {1} fehlgeschlagen, {2} ausstehend', 'Fertig: {0} Sicherungen erstellt, {1} fehlgeschlagen', 'Fertig: {0} wiederhergestellt, {1} fehlgeschlagen', 'Keine Spiele mit Spielstand gefunden.', 'L1 / R1  Menü  ·  X  Auswahl  ·  O  Zurück', 'LAN-Token wird nur im Arbeitsspeicher gehalten. Bei LAN-Zugriff mit Token werden Platzhalter für Spielcover angezeigt.', 'Löschschutz aktiv', 'Nur Spiele mit Spielständen', 'Seite {0} / {1}', 'Sichere {0} von {1}: {2}', 'Spielstand wiederherstellen?', 'Spielstände sicher verwalten', 'Stelle {0} von {1} wieder her: {2}', 'Ungültige Antwort vom Sicherungsdienst', 'Weiter', 'Zeitüberschreitung bei {0}', '{0} Spiele', 'Letzter externer Erfolg: {0}', 'Benachrichtigungswunsch', 'Alle Spiele', 'Sprache', 'Leer']
 
 def _prune_base_translations(text, drop):
     marker = 'var translations = '
@@ -3654,6 +3927,40 @@ def _prune_base_translations(text, drop):
     for k in drop:
         obj.pop(k, None)
     return text[:s] + json.dumps(obj, ensure_ascii=False, separators=(',', ':')) + text[end:]
+
+
+def _optimize_translations(text):
+    """Pack base translation rows and drop EXTRA_TR keys that are not referenced anywhere else."""
+    import json as _json
+    bmark = 'var translations = '
+    emark = 'var EXTRA_TR = '
+    if bmark not in text or emark not in text:
+        return text
+    ba = text.index(bmark) + len(bmark)
+    bobj, bn = _json.JSONDecoder().raw_decode(text[ba:])
+    be = ba + bn
+    ea = text.index(emark, be) + len(emark)
+    eobj, en = _json.JSONDecoder().raw_decode(text[ea:])
+    ee = ea + en
+    rest = text[:ba] + text[be:ea] + text[ee:]
+    packed = {}
+    keep_base = {'Übersicht'}
+    for k, row in bobj.items():
+        if not isinstance(row, list) or len(row) != 9 or any('|' in x for x in row):
+            return text
+        if k in keep_base or (_json.dumps(k, ensure_ascii=False)[1:-1] in rest):
+            packed[k] = '|'.join(row)
+    kept = {}
+    for k, row in eobj.items():
+        if not isinstance(row, list) or len(row) != 9 or any('|' in x for x in row):
+            return text
+        # TR_JS never overwrites base rows, so duplicate EXTRA_TR rows are dead weight.
+        if k not in packed and (_json.dumps(k, ensure_ascii=False)[1:-1] in rest):
+            kept[k] = '|'.join(row)
+    return (text[:ba] + _json.dumps(packed, ensure_ascii=False, separators=(',', ':'))
+            + ';for(var __bk in translations) translations[__bk]=translations[__bk].split("|");'
+            + text[be:ea] + _json.dumps(kept, ensure_ascii=False, separators=(',', ':'))
+            + ';for(var __ek in EXTRA_TR) EXTRA_TR[__ek]=EXTRA_TR[__ek].split("|");' + text[ee:])
 
 
 def patch_bundle(text, nm):
@@ -3778,6 +4085,7 @@ def patch_bundle(text, nm):
         'confirm.method === "delete_save_pick" ? (0, import_jsx_runtime.jsxs)(View2, { style: { flexDirection: "row", gap: ~24~, flexWrap: "wrap" }, children: [\n(0, import_jsx_runtime.jsx)(Button2, { title: t("Abbrechen"), autoFocus: true, focusKey: "confirmCancel", action: () => setConfirm(null) }),\n(confirm.users || []).map((u) => (0, import_jsx_runtime.jsx)(Button2, { title: u, action: () => setConfirm((c) => c ? { ...c, method: "delete_save", users: [u], b: { ...c.b, user_id: u } } : c) }, u)),\n(confirm.users || []).length > 1 ? (0, import_jsx_runtime.jsx)(Button2, { title: t("Alle Profile") + " (" + (confirm.users || []).length + ")", action: () => setConfirm((c) => c ? { ...c, method: "delete_save", users: c.users, b: { ...c.b, user_id: t("Alle Profile") } } : c) }) : null\n] }) : confirm.method === "delete_save" ? (0, import_jsx_runtime.jsxs)(View2, { style: { flexDirection: "row", gap: ~24~, flexWrap: "wrap" }, children: [\n(0, import_jsx_runtime.jsx)(Button2, { title: t("Abbrechen"), autoFocus: true, focusKey: "confirmCancel", action: () => setConfirm(null) }),\n(0, import_jsx_runtime.jsx)(DangerButton, { title: t("Endgültig löschen"), action: () => { const c = confirm; setConfirm(null); runDeleteSave(c); } })\n] }) : confirm.method === "rollback_region" ? (0, import_jsx_runtime.jsxs)(View2, { style: { flexDirection: "row", gap: ~24~, flexWrap: "wrap" }, children: [\n(0, import_jsx_runtime.jsx)(Button2, { title: t("Abbrechen"), autoFocus: true, focusKey: "confirmCancel", action: () => setConfirm(null) }),\n(0, import_jsx_runtime.jsx)(DangerButton, { title: t("Rollback ausführen"), action: () => { const c = confirm; setConfirm(null); runRollback(c.b); } })\n] }) : confirm.method === "update_install" ? (0, import_jsx_runtime.jsxs)(View2, { style: { flexDirection: "row", gap: ~24~, flexWrap: "wrap" }, children: [\n(0, import_jsx_runtime.jsx)(Button2, { title: t("Abbrechen"), autoFocus: true, focusKey: "updateCancel"')
     audit_patch(text, nm, rep, block, is_c)
     text = _prune_base_translations(text, BASE_DROP)
+    text = _optimize_translations(text)
     text = minify_js(text, nm)
     nb = text.encode('utf-8')
     limit = (E1 - S1) if nm == 'A' else (E2 - S2)

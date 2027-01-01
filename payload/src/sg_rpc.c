@@ -233,9 +233,9 @@ invalid:
 }
 
 static void do_create_backup(const jval *params, sbuf *res, sbuf *resp, const char *id_json) {
-    static const char *const allowed[] = {"title_id", "user_id", "user_ids", "note"};
+    static const char *const allowed[] = {"title_id", "user_id", "user_ids", "note", "notify"};
     char bad[160], err[200] = "";
-    if (p_unknown_key(params, allowed, 4, bad, sizeof bad)) {
+    if (p_unknown_key(params, allowed, 5, bad, sizeof bad)) {
         rpc_invalid_params(resp, id_json, bad);
         return;
     }
@@ -275,11 +275,20 @@ static void do_create_backup(const jval *params, sbuf *res, sbuf *resp, const ch
         snprintf(err, sizeof err, "user_id and user_ids are mutually exclusive");
         goto invalid;
     }
+    int notify = 1;
+    const jval *nv = sg_jget(params, "notify");
+    if (nv && nv->t != JV_NULL) {
+        if (nv->t != JV_BOOL) {
+            snprintf(err, sizeof err, "notify must be true or false");
+            goto invalid;
+        }
+        notify = nv->u.b ? 1 : 0;
+    }
     {
         sg_err e;
         sg_err_clear(&e);
         sbuf_puts(res, "");
-        if (sg_engine_create_backup(tv->u.s, has_user ? user : NULL, uids, has_note ? note : NULL, res, &e) != 0) {
+        if (sg_engine_create_backup(tv->u.s, has_user ? user : NULL, uids, has_note ? note : NULL, notify, res, &e) != 0) {
             rpc_sg_error(resp, id_json, &e);
             return;
         }
@@ -337,6 +346,7 @@ static void do_simple_backup_id(const char *method, const jval *params, sbuf *re
     int rc;
     if (strcmp(method, "delete_backup") == 0) rc = sg_engine_delete_backup(bv->u.s, res, &e);
     else if (strcmp(method, "verify_backup") == 0) rc = sg_engine_verify_backup(bv->u.s, res, &e);
+    else if (strcmp(method, "repair_backup_mirrors") == 0) rc = sg_engine_repair_mirrors(bv->u.s, res, &e);
     else rc = -1;
     if (rc != 0) rpc_sg_error(resp, id_json, &e);
 }
@@ -571,6 +581,48 @@ static void do_compat_list(const jval *params, sbuf *res, sbuf *resp, const char
         rpc_invalid_params(resp, id_json, bad); return;
     }
     sg_gamedb_compat_list_json(title, res);
+}
+
+static void do_gamedb_install_update(const jval *params, sbuf *res, sbuf *resp, const char *id_json) {
+    char bad[160], det[160] = "";
+    if (p_unknown_key(params, NULL, 0, bad, sizeof bad)) { rpc_invalid_params(resp, id_json, bad); return; }
+    if (sg_gamedb_install_update_file(SG_GAMEDB_UPDATE_PATH, res, det, sizeof det) != 0) {
+        const char *why = det[0] ? det : "gamedb_update_failed";
+        char data[256], logdet[300];
+        snprintf(data, sizeof data, "{\"reason\":\"%s\"}", why);
+        snprintf(logdet, sizeof logdet, "{\"reason\":\"%s\",\"staging_path\":\"%s\"}", why, SG_GAMEDB_UPDATE_PATH);
+        sg_log_add("error", "gamedb_update_failed", "Game database update failed; old database kept", logdet);
+        rpc_error_num(resp, id_json, -32603, "Game database update failed", data);
+    } else {
+        sg_log_add("info", "gamedb_updated", "Game database update installed and reloaded", NULL);
+    }
+}
+
+static void do_compat_sync_export(const jval *params, sbuf *res, sbuf *resp, const char *id_json) {
+    char bad[160];
+    if (p_unknown_key(params, NULL, 0, bad, sizeof bad)) { rpc_invalid_params(resp, id_json, bad); return; }
+    sg_gamedb_compat_sync_export_json(res);
+}
+
+static void do_compat_sync_apply(const jval *params, sbuf *res, sbuf *resp, const char *id_json) {
+    static const char *const allowed[] = {"revision", "accepted", "entries"};
+    char bad[160];
+    if (p_unknown_key(params, allowed, 3, bad, sizeof bad)) { rpc_invalid_params(resp, id_json, bad); return; }
+    const jval *rv = sg_jget(params, "revision");
+    const jval *accepted = sg_jget(params, "accepted");
+    const jval *entries = sg_jget(params, "entries");
+    if (!rv || rv->t != JV_NUM || !rv->u.num.is_int || rv->u.num.i < 0) {
+        rpc_invalid_params(resp, id_json, "revision must be a non-negative integer"); return;
+    }
+    if (!accepted || accepted->t != JV_ARR || !entries || entries->t != JV_ARR) {
+        rpc_invalid_params(resp, id_json, "accepted and entries must be arrays"); return;
+    }
+    int rc = sg_gamedb_compat_sync_apply_json(rv->u.num.i, accepted, entries, res);
+    if (rc == -1) { rpc_invalid_params(resp, id_json, "invalid or too many sync entries"); return; }
+    if (rc != 0) {
+        rpc_error_num(resp, id_json, -32603, "Internal error", "{\"reason\":\"compatibility_sync_failed\"}");
+        return;
+    }
 }
 
 static void do_native_inspect_save_copy(const jval *params, sbuf *res, sbuf *resp, const char *id_json) {
@@ -848,7 +900,7 @@ void sg_rpc_handle(const char *request, size_t len, sbuf *response, int *http_st
         do_create_backup(params, &res, response, id_s);
     } else if (strcmp(method, "restore_backup") == 0) {
         do_restore_backup(params, &res, response, id_s);
-    } else if (strcmp(method, "delete_backup") == 0 || strcmp(method, "verify_backup") == 0) {
+    } else if (strcmp(method, "delete_backup") == 0 || strcmp(method, "verify_backup") == 0 || strcmp(method, "repair_backup_mirrors") == 0) {
         do_simple_backup_id(method, params, &res, response, id_s);
     } else if (strcmp(method, "protect_backup") == 0) {
         do_protect_backup(params, &res, response, id_s);
@@ -900,6 +952,12 @@ void sg_rpc_handle(const char *request, size_t len, sbuf *response, int *http_st
         do_set_compat(params, &res, response, id_s);
     } else if (strcmp(method, "get_save_compatibilities") == 0) {
         do_compat_list(params, &res, response, id_s);
+    } else if (strcmp(method, "install_gamedb_update") == 0) {
+        do_gamedb_install_update(params, &res, response, id_s);
+    } else if (strcmp(method, "export_save_compatibility_sync") == 0) {
+        do_compat_sync_export(params, &res, response, id_s);
+    } else if (strcmp(method, "apply_save_compatibility_sync") == 0) {
+        do_compat_sync_apply(params, &res, response, id_s);
     } else if (strcmp(method, "reload_gamedb") == 0) {
         if (p_unknown_key(params, EMPTY_KEYS, 0, bad, sizeof bad)) { rpc_invalid_params(response, id_s, bad); goto finish; }
         if (sg_gamedb_reload() != 0) {

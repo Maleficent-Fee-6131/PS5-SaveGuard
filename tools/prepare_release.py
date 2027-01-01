@@ -29,7 +29,7 @@ GUI_IMAGE = ROOT / "gui-fixes-v0.7.0" / f"PS5_SaveGuard_GUI_v{VERSION}_Motion.ex
 INSTALLER_ELF = ROOT / "installer" / "dist" / "saveguard_installer.elf"
 ASSETS = {"PS5-SaveGuard.exfat", "saveguard_installer.elf", f"PS5-SaveGuard-{VERSION}-source.zip"}
 ZIP_DATE = (2027, 1, 1, 0, 0, 0)
-ALWAYS_EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "live-test-data"}
+ALWAYS_EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "live-test-data", ".wrangler"}
 SOURCE_EXCLUDED_DIRS = ALWAYS_EXCLUDED_DIRS | {"backup_v0.1.1_fixed", "backup_v0.3.0_original", "gui-fixes-v0.3.0", "gui-fixes-v0.1.1", "obj", "obj-helpers"}
 SOURCE_EXCLUDED_SUFFIXES = (".pyc", ".zip", ".exfat")
 

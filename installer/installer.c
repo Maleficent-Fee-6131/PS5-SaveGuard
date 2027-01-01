@@ -350,11 +350,49 @@ static int send_all(int fd, const void *data, size_t n) {
     return 0;
 }
 
-static int agent_healthy(void) {
+static int agent_health_details(char *version, size_t vsz, int *pid_out) {
+    if (version && vsz) version[0] = 0;
+    if (pid_out) *pid_out = -1;
     char err[64];
     int fd = connect_loopback(AGENT_PORT, 2000, err, sizeof err);
     if (fd < 0) return 0;
     const char *req = "GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    if (send_all(fd, req, strlen(req)) != 0) { close(fd); return 0; }
+    char buf[2048];
+    size_t used = 0;
+    for (;;) {
+        ssize_t r = recv(fd, buf + used, sizeof buf - 1 - used, 0);
+        if (r <= 0) break;
+        used += (size_t)r;
+        buf[used] = 0;
+        if (used >= sizeof buf - 1 || strstr(buf, "\"time\":")) break;
+    }
+    close(fd);
+    buf[used] = 0;
+    if (!strstr(buf, "200") || !strstr(buf, "\"ok\":true")) return 0;
+    char *body = strstr(buf, "\r\n\r\n");
+    body = body ? body + 4 : buf;
+    if (version && vsz) json_str_key(body, "version", version, vsz);
+    if (pid_out) {
+        unsigned long long pid = 0;
+        if (json_ull_key(body, "pid", &pid) && pid > 0 && pid <= 0x7fffffffULL) *pid_out = (int)pid;
+    }
+    return 1;
+}
+
+static int agent_healthy(void) {
+    return agent_health_details(NULL, 0, NULL);
+}
+
+/* Ask a SaveGuard agent that supports the loopback-only endpoint to exit cleanly after
+ * answering. Old agents return 404/405: the installer then reports a required restart
+ * instead of claiming the old process was replaced. */
+static int request_agent_restart(int *status_out) {
+    if (status_out) *status_out = 0;
+    char err[64];
+    int fd = connect_loopback(AGENT_PORT, 2000, err, sizeof err);
+    if (fd < 0) return 0;
+    const char *req = "POST /agent/restart HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     if (send_all(fd, req, strlen(req)) != 0) { close(fd); return 0; }
     char buf[1024];
     size_t used = 0;
@@ -363,11 +401,14 @@ static int agent_healthy(void) {
         if (r <= 0) break;
         used += (size_t)r;
         buf[used] = 0;
-        if (used >= sizeof buf - 1 || strstr(buf, "\"ok\":true")) break;
+        if (used >= sizeof buf - 1) break;
     }
     close(fd);
     buf[used] = 0;
-    return strstr(buf, "200") && strstr(buf, "\"ok\":true");
+    int code = 0;
+    if (sscanf(buf, "HTTP/%*s %d", &code) != 1) return 0;
+    if (status_out) *status_out = code;
+    return code == 200 && strstr(buf, "\"restarting\":true");
 }
 
 static int send_elf_to_loader(const char *path, char *err, size_t errsz) {
@@ -446,6 +487,55 @@ static int shadow_scan(void) {
     note("ShadowMount+ scan: %s", reply ? (status == 200 ? "accepted" : "refused") : "no answer");
     free(reply);
     return reply != NULL && status == 200;
+}
+
+// ShadowMount+ keeps the previously opened image mounted until it is released.  Ask it to
+// unmount our title and wait until /images no longer reports APP_PATH mounted, otherwise the
+// replaced file would still launch the old build after a manual installer upgrade.
+static int shadow_mounted(void) {
+    int status = 0;
+    char *reply = shadow_post("images", "{}", &status);
+    if (!reply) return -1;
+    int mounted = 0;
+    if (status == 200) {
+        size_t n = strlen(APP_PATH);
+        for (char *at = strstr(reply, "\"path\""); at; at = strstr(at + 1, "\"path\"")) {
+            char *colon = strchr(at, ':');
+            if (!colon) break;
+            char *q = colon + 1;
+            while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') ++q;
+            if (*q != '"' || strncmp(q + 1, APP_PATH, n) || q[1 + n] != '"') continue;
+            char *start = at;
+            while (start > reply && *start != '{') --start;
+            char *end = strchr(q, '}');
+            if (!end) break;
+            for (char *m = strstr(start, "\"mounted\""); m && m < end; m = strstr(m + 1, "\"mounted\"")) {
+                char *mc = strchr(m, ':');
+                if (!mc || mc > end) continue;
+                char *v = mc + 1;
+                while (*v == ' ' || *v == '\t' || *v == '\r' || *v == '\n') ++v;
+                if (*v == 't') mounted = 1;
+            }
+        }
+    }
+    free(reply);
+    return mounted;
+}
+
+static void shadow_release(void) {
+    int status = 0;
+    char *reply = shadow_post("games/unmount", "{\"title_id\":\"" TITLE_ID "\"}", &status);
+    note("ShadowMount+ games/unmount: %s", reply ? (status == 200 ? "accepted" : "refused") : "no answer");
+    free(reply);
+    for (int i = 0; i < 40; ++i) {
+        int mounted = shadow_mounted();
+        if (mounted <= 0) {
+            if (mounted == 0) note("ShadowMount+ released %s", APP_PATH);
+            return;
+        }
+        usleep(250 * 1000);
+    }
+    note("warning: ShadowMount+ still reports %s mounted; image update may need a reboot", APP_PATH);
 }
 
 // ---- main -----------------------------------------------------------------------
@@ -652,6 +742,7 @@ int main(void) {
         int failed = 0;
         int exfat_changed = 0;
         if (!exfat_ok) {
+            shadow_release();
             note("installing %s (embedded)", ASSET_EXFAT);
             if (install_embedded(APP_TMP, APP_PATH, 1, src_exfat_sha, src_exfat_size, err, sizeof err) != 0) {
                 note("error: installing %s failed: %s", ASSET_EXFAT, err);
@@ -707,14 +798,46 @@ int main(void) {
     // ---- runtime: agent only -----------------------------------------------------
     // The GUI is never started automatically: the user opens "PS5 SaveGuard" from the home screen.
     // After a fresh/reparied image ShadowMount+ was only asked to scan so the title is registered.
-    if (!agent_healthy()) {
-        char err[160] = "";
-        note("agent is not running; starting %s through the ELF loader on 127.0.0.1:%d", AGENT_PATH, ELF_LOADER_PORT);
-        if (send_elf_to_loader(AGENT_PATH, err, sizeof err) != 0) note("warning: %s", err);
-        if (wait_agent(30)) note("agent is reachable on 127.0.0.1:%d", AGENT_PORT);
-        else note("warning: agent did not answer on 127.0.0.1:%d", AGENT_PORT);
+    char running_version[64] = "";
+    int running_pid = -1;
+    int agent_running = agent_health_details(running_version, sizeof running_version, &running_pid);
+    if (agent_running && strcmp(running_version, SG_INSTALLER_VERSION) == 0) {
+        note("running agent version %s already matches installed version %s (pid %d)", running_version, SG_INSTALLER_VERSION, running_pid);
     } else {
-        note("agent is already running on 127.0.0.1:%d", AGENT_PORT);
+        if (agent_running) {
+            note("running agent version %s differs from installed version %s (pid %d); requesting controlled restart",
+                 running_version[0] ? running_version : "unknown", SG_INSTALLER_VERSION, running_pid);
+            int status = 0;
+            int ok_restart = request_agent_restart(&status);
+            if (ok_restart) {
+                int stopped = 0;
+                for (int i = 0; i < 50; i++) { if (!agent_healthy()) { stopped = 1; break; } usleep(100 * 1000); }
+                if (!stopped) {
+                    note("warning: agent %s accepted restart but did not stop; new agent not launched", running_version);
+                } else {
+                    char err[160] = "";
+                    if (send_elf_to_loader(AGENT_PATH, err, sizeof err) != 0) note("warning: %s", err);
+                    if (!wait_agent(40)) note("warning: restarted agent did not answer on 127.0.0.1:%d", AGENT_PORT);
+                    else {
+                        char now_version[64] = "";
+                        int now_pid = -1;
+                        if (agent_health_details(now_version, sizeof now_version, &now_pid) && strcmp(now_version, SG_INSTALLER_VERSION) == 0)
+                            note("agent restarted: running version %s matches installed version %s (pid %d)", now_version, SG_INSTALLER_VERSION, now_pid);
+                        else
+                            note("warning: restarted agent reports version %s, expected %s", now_version[0] ? now_version : "unknown", SG_INSTALLER_VERSION);
+                    }
+                }
+            } else {
+                note("warning: running agent %s does not support controlled restart (HTTP %d); restart the console or the payload loader so version %s becomes active",
+                     running_version[0] ? running_version : "unknown", status, SG_INSTALLER_VERSION);
+            }
+        } else {
+            char err[160] = "";
+            note("agent is not running; starting %s through the ELF loader on 127.0.0.1:%d", AGENT_PATH, ELF_LOADER_PORT);
+            if (send_elf_to_loader(AGENT_PATH, err, sizeof err) != 0) note("warning: %s", err);
+            if (wait_agent(30)) note("agent is reachable on 127.0.0.1:%d", AGENT_PORT);
+            else note("warning: agent did not answer on 127.0.0.1:%d", AGENT_PORT);
+        }
     }
     note("app is not started automatically; open PS5 SaveGuard from the home screen");
 

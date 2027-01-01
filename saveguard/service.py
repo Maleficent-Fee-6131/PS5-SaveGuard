@@ -43,6 +43,7 @@ PUBLIC_METHODS = [
     "restore_backup",
     "delete_backup",
     "verify_backup",
+    "repair_backup_mirrors",
     "protect_backup",
     "get_progress",
     "get_logs",
@@ -303,6 +304,7 @@ class SaveGuardService:
                 "weekly_monthly_retention": True,
                 "protect_backup": True,
                 "verify_backup": True,
+                "mirror_repair": True,
                 "restore_safety_backup": True,
                 "restore_requires_verified_backup": True,
                 "destination_fallback": True,
@@ -359,6 +361,18 @@ class SaveGuardService:
         active = self.jobs.active()
         last = self.jobs.last()
         mon = self.monitor.status()
+        selected = self.engine._selected_destinations(cfg)
+        try:
+            volumes = self.adapter.list_volumes()
+        except SaveGuardError:
+            volumes = []
+        active_dests = [d for d in selected if d == "local" or self.engine._pick_volume(volumes, d) is not None]
+        inactive_dests = [d for d in selected if d not in active_dests]
+        fallback = str(cfg.get("fallback_destination") or "none")
+        fallback_active = bool(
+            inactive_dests and cfg.get("fallback_enabled") and fallback not in ("none", "local")
+            and fallback not in selected and (self.engine._pick_volume(volumes, fallback) is not None)
+        )
         return {
             "service": {
                 "name": BACKEND_NAME,
@@ -391,7 +405,11 @@ class SaveGuardService:
                 "paused": self._paused,
                 "minimum_playtime_minutes": int(cfg.get("minimum_playtime_minutes", 10)),
                 "backup_destination": cfg.get("backup_destination"),
+                "backup_destinations": selected,
+                "active_destinations": active_dests,
+                "inactive_destinations": inactive_dests,
                 "fallback_destination": cfg.get("fallback_destination"),
+                "fallback_active": fallback_active,
                 "fallback_enabled": bool(cfg.get("fallback_enabled", False)),
                 "current_session": mon.get("current"),
                 "poll_failures": mon.get("poll_failures"),
@@ -498,6 +516,7 @@ class SaveGuardService:
             "restore_backup": self.rpc_restore_backup,
             "delete_backup": self.rpc_delete_backup,
             "verify_backup": self.rpc_verify_backup,
+            "repair_backup_mirrors": self.rpc_repair_backup_mirrors,
             "protect_backup": self.rpc_protect_backup,
             "get_progress": self.rpc_get_progress,
             "get_logs": self.rpc_get_logs,
@@ -594,10 +613,13 @@ class SaveGuardService:
         return self.engine.get_storage_info()
 
     def rpc_create_backup(self, params: dict[str, Any]) -> dict[str, Any]:
-        _check_keys(params, {"title_id", "user_id", "user_ids", "note"})
+        _check_keys(params, {"title_id", "user_id", "user_ids", "note", "notify"})
         title_id = _req_str(params, "title_id")
         user_id = _opt_str(params, "user_id")
         note = _opt_str(params, "note")
+        notify = params.get("notify", True)
+        if not isinstance(notify, bool):
+            raise RpcInvalidParams("notify must be true or false")
         if note is not None and len(note) > 300:
             raise RpcInvalidParams("note must be at most 300 characters")
         user_ids = params.get("user_ids")
@@ -610,7 +632,7 @@ class SaveGuardService:
             raise RpcInvalidParams("user_id must follow the pattern user_xxxxxxxx")
         if user_id is not None and user_ids is not None:
             raise RpcInvalidParams("user_id and user_ids are mutually exclusive")
-        return self.engine.start_manual_backup(title_id, user_id=user_id, user_ids=user_ids, note=note)
+        return self.engine.start_manual_backup(title_id, user_id=user_id, user_ids=user_ids, note=note, notify=notify)
 
     def rpc_restore_backup(self, params: dict[str, Any]) -> dict[str, Any]:
         _check_keys(params, {"backup_id", "user_id"})
@@ -627,6 +649,10 @@ class SaveGuardService:
     def rpc_verify_backup(self, params: dict[str, Any]) -> dict[str, Any]:
         _check_keys(params, {"backup_id"})
         return self.engine.start_verify_backup(_req_str(params, "backup_id"))
+
+    def rpc_repair_backup_mirrors(self, params: dict[str, Any]) -> dict[str, Any]:
+        _check_keys(params, {"backup_id"})
+        return self.engine.repair_backup_mirrors(_req_str(params, "backup_id"))
 
     def rpc_protect_backup(self, params: dict[str, Any]) -> dict[str, Any]:
         _check_keys(params, {"backup_id", "protected"})

@@ -15,7 +15,7 @@ def _read_version() -> str:
 
 
 BACKEND_VERSION = _read_version()
-BUILD_DATE = "2026-12-30"
+BUILD_DATE = "2027-01-01"
 
 # Version of the GUI <-> backend interface (JSON-RPC methods and payload shapes).
 API_VERSION = "1.0"

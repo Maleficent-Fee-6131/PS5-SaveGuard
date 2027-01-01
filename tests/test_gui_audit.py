@@ -17,6 +17,7 @@ BUILD = ROOT / 'gui-fixes-v0.7.0' / 'build_gui_fix7.py'
 TESTS = ROOT / 'tools' / 'gui_audit_tests.cjs'
 EXTRA_TESTS = ROOT / 'tools' / 'Zusatztests.cjs'
 SONDER_TESTS = ROOT / 'tools' / 'Sonderfaelle.cjs'
+V011_TESTS = ROOT / 'tools' / 'build_v011_tests.cjs'
 
 
 def _find_esbuild():
@@ -46,11 +47,11 @@ class GuiAuditTests(unittest.TestCase):
 
     def test_variant_a_1080p(self):
         out = self._run('A')
-        self.assertIn('RESULT 44 passed, 0 failed', out)
+        self.assertIn('RESULT 45 passed, 0 failed', out)
 
     def test_variant_c_4k(self):
         out = self._run('C')
-        self.assertIn('RESULT 44 passed, 0 failed', out)
+        self.assertIn('RESULT 45 passed, 0 failed', out)
 
     def _run_extra(self, variant):
         import re
@@ -109,6 +110,22 @@ class GuiAuditTests(unittest.TestCase):
                 broken.unlink()
             except OSError:
                 pass
+
+    def _run_v011(self, variant):
+        import re
+        pre = pathlib.Path(tempfile.gettempdir()) / 'opencode' / 'review_v030' / f'v070_gdb_{variant}.pre.js'
+        self.assertTrue(pre.exists(), f'missing built bundle {pre}')
+        r = subprocess.run(['node', str(V011_TESTS), str(pre)], cwd=str(ROOT), capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
+        self.assertEqual(r.returncode, 0, f'v0.11 suite {variant} failed:\n' + (r.stdout + r.stderr)[-6000:])
+        m = re.search(r'RESULT\s+(\d+) passed,\s+(\d+) failed', r.stdout)
+        self.assertTrue(m, 'v0.11 summary missing: ' + r.stdout[-500:])
+        self.assertEqual((int(m.group(1)), int(m.group(2))), (30, 0), r.stdout[-3000:])
+
+    def test_build_v011_suite_a(self):
+        self._run_v011('A')
+
+    def test_build_v011_suite_c(self):
+        self._run_v011('C')
 
     def test_second_audit_probes_a(self):
         self._run_extra('A')
