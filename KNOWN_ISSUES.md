@@ -1,6 +1,14 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.10.3**.
+State: **01.01.2027**, repository/package version **0.10.4**.
+
+## 0.10.4 release status (01.01.2027)
+
+- **Verified locally:** 141 Python tests (140 passed, 1 skipped optional PS5Upload test), GUI A/C 46 audit tests + 37 probes + 48 special cases + 30 additional checks, updater host regression (toast, 20-second delay, old agent stop, installer execution, new agent wait, relaunch), release checks and installer host parser tests.
+- **Artifacts:** GUI `6f6c1455…` (CRC32 `3d138c57`, slack A 631 / C 597 bytes), agent `b979e3af…`, installer `948b49f3…`, updater `2ec4f01a…`.
+- **Fixes in 0.10.4:** PS5 kernel process records are variable length; the legacy-agent lookup now advances by each record's own size. This fixes the 0.9.1 agent being missed and the backend remaining old. The 0.10.3 features remain: update toast, 20-second wait before reopening after a successful installer run, persistent retry guard and same-version agent replacement.
+- **Legacy first hop:** the old v0.9.1 updater retries app launch immediately until ShadowMount+ registers the new image; that old code cannot be changed by a release. From 0.10.2/0.10.4 onward the new updater owns the full update and waits 20 seconds after the installer finishes.
+- **PS5 test:** direct public v0.9.1 → auto update → v0.10.4 is verified after publication; see [V0.10.4_TEST.md](V0.10.4_TEST.md).
 
 ## 0.10.3 release status (01.01.2027)
 

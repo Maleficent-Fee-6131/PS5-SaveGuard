@@ -480,12 +480,18 @@ static int find_legacy_agent_pid(void) {
   if (!rows) return -1;
   if (sysctl(mib, 4, rows, &length, NULL, 0) != 0) { free(rows); return -1; }
   int self = (int)getpid(), found = -1, matches = 0;
-  size_t stride = sizeof(struct kinfo_proc);
-  for (size_t at = 0; at + stride <= length; at += stride) {
+  for (size_t at = 0; at + sizeof(int) <= length;) {
+    int record_size = 0;
+    memcpy(&record_size, rows + at, sizeof record_size);
+    if (record_size < 448 || at + (size_t)record_size > length) break;
     int pid = 0;
     memcpy(&pid, rows + at + 72, sizeof pid);
-    const char* name = (const char*)(rows + at + 447);
-    if (pid <= 1 || pid == self || strncmp(name, "payload.elf", 16) != 0) continue;
+    char name[32] = {0};
+    size_t room = (size_t)record_size - 447;
+    if (room > sizeof name - 1) room = sizeof name - 1;
+    memcpy(name, rows + at + 447, room);
+    at += (size_t)record_size;
+    if (pid <= 1 || pid == self || strcmp(name, "payload.elf") != 0) continue;
     found = pid;
     matches++;
   }

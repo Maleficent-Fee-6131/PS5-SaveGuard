@@ -1,5 +1,11 @@
 # Version history
 
+## 0.10.4 - 2027-01-01
+
+### Legacy agent detection fix
+- The PS5 process list uses variable-length kernel records. The updater now advances by each record's own length when locating a legacy 0.9.x `payload.elf`, so the automatic update from 0.9.1 completes and restarts the agent.
+- Includes the 0.10.3 update toast, 20-second reopen delay, loop guard and same-version installer agent replacement.
+
 ## 0.10.3 - 2027-01-01
 
 ### Legacy agent update fix

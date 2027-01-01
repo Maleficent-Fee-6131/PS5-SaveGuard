@@ -150,3 +150,8 @@ Third GUI audit round (SaveGuard-Audit-ef2b958c.zip, 30 work points / 48 special
 0.10.3 release (01.01.2027):
 - The update toast is "Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished."; after a successful installer run the updater waits 20 seconds before reopening the app. Legacy 0.9.x agent without pid in /health: updater finds the unique remaining payload.elf process and stops it before running the installer. Ambiguous process lists abort instead of guessing. Failed automatic completion is persistently recorded per GUI/agent pair and cannot create a relaunch loop; manual retry remains available.
 - Release artifacts (final): GUI image SHA-256 ae8981226f2439b93acd90164629139e455e431bfb4f2d620958977f6d3e2cc7, CRC32 11614da3, slack A 631 / C 597 bytes; installer cea714a1db4302f07b8f9bca6eef05d2fed24849f7c65bf1e92a0e42748da6c9 (15,074,720 B); agent 59e489f8730ef74f78c9e1e968748e3f625d351872098907b0bb71b9dc143396 (5,140,680 B).
+
+
+0.10.4 release (01.01.2027):
+- Fixed variable-length PS5 kernel process records in the legacy-agent lookup, so a 0.9.1 payload is found and replaced instead of leaving the backend on 0.9.1.
+- Release artifacts (final): GUI image SHA-256 6f6c145557cd4889322b35339004b4d0e2fd23abf1791d602624fb64d8dc61e6, CRC32 3d138c57, slack A 631 / C 597 bytes; installer 948b49f3269546d250afa16bce06c62d01cc3b4064fb229f05408c67b06ea093 (15,074,720 B); agent b979e3af3cb56bfa2bfa1bee11f25ca634f4b52c34f5ccf5e79855f4031ab570 (5,140,680 B).
