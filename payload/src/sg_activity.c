@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,9 +104,23 @@ static int list_title_procs(proc_item *out, int cap) {
     }
     int n = 0;
     for (uint8_t *ptr = buf; ptr < buf + sz && n < cap;) {
-        struct kinfo_proc *ki = (struct kinfo_proc *)ptr;
-        int struct_size = ki->ki_structsize;
-        if (struct_size < 448 || (size_t)(ptr - buf) + (size_t)struct_size > sz) break;
+        /* Firmware revisions can change the record tail. Only require the
+         * fields consumed here, and skip this poll on truncated input so
+         * an incomplete list cannot be mistaken for a game exit. */
+        size_t remaining = sz - (size_t)(ptr - buf);
+        int struct_size;
+        _Static_assert(offsetof(struct kinfo_proc, ki_structsize) == 0, "record prefix");
+        if (remaining < sizeof struct_size) { free(buf); return -1; }
+        memcpy(&struct_size, ptr, sizeof struct_size);
+#define FIELD_END(field) (offsetof(struct kinfo_proc, field) + sizeof(((struct kinfo_proc *)0)->field))
+        if (struct_size <= 0 || (size_t)struct_size > remaining ||
+            (size_t)struct_size < FIELD_END(ki_pid) ||
+            (size_t)struct_size < FIELD_END(ki_runtime) ||
+            (size_t)struct_size < FIELD_END(ki_stat)) { free(buf); return -1; }
+#undef FIELD_END
+        struct kinfo_proc record;
+        memcpy(&record, ptr, (size_t)struct_size < sizeof record ? (size_t)struct_size : sizeof record);
+        const struct kinfo_proc *ki = &record;
         sg_app_info_t info;
         memset(&info, 0, sizeof info);
         if (sceKernelGetAppInfo(ki->ki_pid, &info) == 0) {

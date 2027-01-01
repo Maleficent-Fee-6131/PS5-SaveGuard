@@ -4,7 +4,7 @@ SaveGuard consists of two parts with different requirements:
 
 | Part | Language / tool | Purpose |
 |---|---|---|
-| **PS5 SaveGuard Agent** (`payload/`) | C (gnu11), LLVM/clang + `ld.lld`, ps5-payload-dev-SDK, `crt1.o` for FW 14.42 | The full SaveGuard service on the PS5 (live operation, no PC, no PS5Upload) |
+| **PS5 SaveGuard Agent** (`payload/`) | C (gnu11), LLVM/clang + `ld.lld`, ps5-payload-dev-SDK, multi-firmware `crt1.o` | The full SaveGuard service on the PS5 (live operation, no PC, no PS5Upload) |
 | **Mock backend** (`saveguard/`, `tests/`) | Python ≥ 3.11, only standard library | GUI development without console, automated tests, sample files |
 
 The former PS5Upload Live Adapter (`saveguard serve` / `saveguard/adapters/ps5upload.py`) is an optional old tool made of v0.1.0. It is optional for console use.
@@ -17,9 +17,9 @@ The former PS5Upload Live Adapter (`saveguard serve` / `saveguard/adapters/ps5up
 |---|---|
 | Compiler/Toolchain | LLVM `clang` + `ld.lld` (tested with LLVM 23.1.7 on Windows; path `C:\Program Files\LLVM\bin`) |
 | SDK | ps5-payload-dev-SDK with Target `x86_64-sie-ps5` (in the development environment `%TEMP%\opencode\opt\ps5-payload-sdk`) |
-| Start object | `crt1.o` for firmware 14.42 (in the development environment `%TEMP%\opencode\crt1442\crt1.o`) |
+| Start object | Multi-firmware `crt1.o` (historical local path `%TEMP%\opencode\crt1442\crt1.o`) |
 | Libraries | `libc`, `libkernel_sys`, `libSceLibcInternal`, `libz` (zlib), `libm` – all included in SDK |
-| Target firmware | 14.42 ( Kernel offsets/AuthID as with other 14.42 payloads; no other firmware tested) |
+| Target firmware | 14.42 tested; 13.60, 14.00, 14.10, 14.20, 14.22, 14.23 and 14.40 **should work but untested** |
 | Result | `payload/dist/ps5_saveguard_agent.elf` (5,099,608 bytes including embedded title DB, game database and native save support) |
 
 Build script environment variables:
@@ -28,7 +28,7 @@ Build script environment variables:
 |---|---|---|
 | `LLVM_BIN` | `C:\Program Files\LLVM\bin` (Windows) / `/usr/bin` | Directory with `clang` and `ld.lld` |
 | `PS5_SDK` | `%TEMP%\opencode\opt\ps5-payload-sdk` if available | SDK root (contains `target/`, `ldscripts/`) |
-| `PS5_CRT1` | `%TEMP%\opencode\crt1442\crt1.o` if available, otherwise `<SDK>/target/user/homebrew/lib/crt1.o` | `crt1.o` for FW 14.42 |
+| `PS5_CRT1` | `%TEMP%\opencode\crt1442\crt1.o` if available, otherwise SDK default in individual development builds | Multi-firmware startup object |
 
 ```powershell
 cd ps5-saveguard
@@ -39,6 +39,19 @@ python payload\build.py
 
 The build compiles each module with `--target=x86_64-sie-ps5 -O2 -fPIC -fno-plt -femulated-tls -fno-stack-protector` and links as PIE (`-e _start`, link script `<SDK>/ldscripts/elf_x86_64.x`). There are no external source libraries; ZIP, SHA-256, JSON, HTTP, configuration and engine are their own sources under `payload/src/`. The reproducible source code `payload/src/sg_title_db.c`
 (55 Save-Only titles with names, `concept_id`, type and JPEG cover; ~3.9 MB source code) is generated with `python tools/gen_title_db.py <titles_map.json> <title_meta.json> <icons_jpg_dir>` and is already checked in; for a pure rebuild the generator input is not required. The build is bitidentically reproducible (0.7.0: SHA-256 `416def8c96fe3198ff564a18c0e64aa335e83c09a855a9005a834616ab46c9fd`).
+
+### Rebuild 0.11.0 with a consistent runtime
+
+From the development checkout with the SDK, base GUI image and esbuild present,
+use `python tools/build_multifw.py`. This verifies the SHA-256 of `PS5_CRT1`
+(`45170bbe68703a47cd27dc4c481870c71494b21bbecea70bf1385f3a0a4fb970`)
+and rebuilds updater, relauncher, agent, final GUI and installer in order.
+The checked runtime is an external build dependency. Changing the SDK or
+startup object requires a separate compatibility review. The check verifies
+input identity only. It cannot certify hardware behavior on other firmware.
+
+On Linux/WSL, compile `tests/firmware_host.c` with a C11 compiler and run the
+result to test version formatting and classification without console access.
 
 ### Bring Payload to PS5
 

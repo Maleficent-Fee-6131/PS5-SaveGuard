@@ -1229,16 +1229,17 @@ int sg_gamedb_compat_sync_apply_json(long long revision, const jval *accepted, c
         const char *ver = sync_field(a, "tested_game_version"), *ed = sync_field(a, "edition");
         const char *dlc = sync_field(a, "required_dlc"), *st = sync_field(a, "status"), *ta = sync_field(a, "tested_at");
         long long arev = sg_jint(sg_jget(a, "revision"), 0);
-        if (!sync_status_ok(st) || arev <= 0) { n_skipped++; continue; }
+        if (!sync_status_ok(st) || arev <= 0 || arev > revision) { n_skipped++; continue; }
         int id = 0, dirty = 0; long long oldrev = 0;
         char lstatus[32] = "", lta[64] = "", led[80] = "", ldlc[160] = "";
         if (sync_find_row(db, src, dst, splat, tplat, ver, &id, &dirty, &oldrev, lstatus, sizeof lstatus, lta, sizeof lta, led, sizeof led, ldlc, sizeof ldlc)
-            && dirty == 1 && strcmp(lstatus, st) == 0 && strcmp(lta, ta) == 0 && strcmp(led, ed) == 0 && strcmp(ldlc, dlc) == 0) {
+            && dirty == 1 && arev >= oldrev && strcmp(lstatus, st) == 0 && strcmp(lta, ta) == 0 && strcmp(led, ed) == 0 && strcmp(ldlc, dlc) == 0) {
             sqlite3_stmt *u = NULL;
             if (sqlite3_prepare_v2(db, "UPDATE save_compatibility SET sync_dirty=0,sync_rev=?1 WHERE id=?2 AND sync_dirty=1", -1, &u, NULL) != SQLITE_OK || !u) { rc = -4; goto fail; }
             sqlite3_bind_int64(u, 1, arev);
             sqlite3_bind_int(u, 2, id);
-            if (sqlite3_step(u) == SQLITE_DONE) n_accepted++;
+            if (sqlite3_step(u) != SQLITE_DONE) { sqlite3_finalize(u); rc = -4; goto fail; }
+            n_accepted++;
             sqlite3_finalize(u);
         } else {
             n_skipped++;
@@ -1257,7 +1258,7 @@ int sg_gamedb_compat_sync_apply_json(long long revision, const jval *accepted, c
         const char *ver = sync_field(e, "tested_game_version"), *ed = sync_field(e, "edition");
         const char *dlc = sync_field(e, "required_dlc"), *st = sync_field(e, "status"), *ta = sync_field(e, "tested_at");
         long long erev = sg_jint(sg_jget(e, "revision"), 0);
-        if (!sync_status_ok(st) || erev <= 0 || strcmp(rplat, "PS5") != 0 || strcmp(rtplat, "PS5") != 0) { n_skipped++; continue; }
+        if (!sync_status_ok(st) || erev <= 0 || erev > revision || strcmp(rplat, "PS5") != 0 || strcmp(rtplat, "PS5") != 0) { n_skipped++; continue; }
 
         pthread_mutex_lock(&g_lock);
         sqlite3 *gdb = NULL;

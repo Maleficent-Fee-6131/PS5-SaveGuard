@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build dist/ps5_saveguard_agent.elf for PS5 (FW 14.42) with LLVM + ps5-payload-dev SDK.
+"""Build dist/ps5_saveguard_agent.elf for PS5 with LLVM + ps5-payload-dev SDK.
 
 Environment:
   LLVM_BIN   directory with clang / ld.lld   (default: C:\\Program Files\\LLVM\\bin on Windows, /usr/bin otherwise)
   PS5_SDK    ps5-payload-dev SDK root        (default: %TEMP%/opencode/opt/ps5-payload-sdk when present)
-  PS5_CRT1   crt1.o for FW 14.42             (default: %TEMP%/opencode/crt1442/crt1.o when present, else SDK default)
+  PS5_CRT1   multi-firmware crt1.o           (default: %TEMP%/opencode/crt1442/crt1.o when present, else SDK default)
 """
 from __future__ import annotations
 

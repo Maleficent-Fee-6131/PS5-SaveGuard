@@ -1,6 +1,12 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.10.6**.
+State: **01.01.2027**, repository/package version **0.11.0**.
+
+## 0.11.0
+
+- Only 14.42 has hardware coverage. Earlier targets **should work but untested**. See [verification](docs/reports/V0.11.0_TEST.md).
+- Launch detection is per Title ID across profiles; a brief launch between polls can be missed. Restart the target and let it load before reopening SaveGuard.
+- Community reports are anonymous. The last accepted report wins per version key. Sync requires the GUI, and the current snapshot has no pagination. See [sync limits](sync/README.md).
 
 ## 0.10.6 release status (01.01.2027)
 
@@ -8,7 +14,7 @@ State: **01.01.2027**, repository/package version **0.10.6**.
 - **Artifacts:** GUI `a77ec091…` (CRC32 `3b868c6f`, slack A 78 / C 44 bytes), agent `ceda5a84…`, installer `b6f44e70…`, updater `8f1a35d4…`.
 - **Profile names:** SaveGuard reads the local profile display name from the console profile cache (`online.json` `firstName`) with `sceUserServiceGetUserName` as fallback and shows it instead of `user_xxxxxxxx`. Only the first name is displayed; `user_id` stays unchanged in storage and RPC requests.
 - **Safe update handoff:** diagnostics on FW 14.42 showed that the kernel file-descriptor ownership lookup is unavailable (`errno=2`), so killing a process by the generic name `payload.elf` was removed. The installer replaces both files, stores a receipt and uses `/agent/restart` only when the running agent supports it. For a 0.9.1 agent that answers HTTP 404, the updater reports `reboot_required`, shows a console-restart toast and does not reopen SaveGuard. After the reboot the old autoload installer skips the valid installation and starts the new agent. A successful in-place restart would show the 20-second toast and wait before one image-ready launch attempt; failures do not relaunch.
-- **PS5 test:** direct v0.9.1 → 0.10.6 (final artifacts served by a local HTTP feed) verified on FW 14.42, including automatic GUI swap, automatic installer handoff, reboot-required stop without loop, autoload skip and start of agent 0.10.6, and visible profile names (Daniel, Michael, Vivien). See [V0.10.6_TEST.md](V0.10.6_TEST.md). The legacy 0.9.1 updater's own immediate launch retries during the first GUI swap remain unchanged; the 20-second path is not reached with a 0.9.1 agent and is covered by host tests.
+- **PS5 test:** direct v0.9.1 → 0.10.6 (final artifacts served by a local HTTP feed) verified on FW 14.42, including automatic GUI swap, automatic installer handoff, reboot-required stop without loop, autoload skip and start of agent 0.10.6, and visible profile names (Daniel, Michael, Vivien). See [V0.10.6_TEST.md](docs/reports/V0.10.6_TEST.md). The legacy 0.9.1 updater's own immediate launch retries during the first GUI swap remain unchanged; the 20-second path is not reached with a 0.9.1 agent and is covered by host tests.
 
 ## 0.10.5 release status (01.01.2027)
 
@@ -16,7 +22,7 @@ State: **01.01.2027**, repository/package version **0.10.6**.
 - **Artifacts:** GUI `115b4ffd…` (CRC32 `9db327f0`, slack A 631 / C 597 bytes), agent `e3f7abdb…`, installer `085dd81d…`, updater `0d3e24b4…`.
 - **Update behavior:** the initial toast remains before closing. Once the new agent answers with the expected version, the updater shows **“Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished.”**, waits 20 seconds and only then opens the app again. Includes the 0.10.4 variable-record legacy PID lookup and the retry loop guard.
 - **Legacy first hop:** the original v0.9.1 updater itself retries launching the newly swapped image immediately every two seconds; that installed old helper cannot be changed by a release. From 0.10.2 onward the new updater controls the complete update and the 20-second reopen wait.
-- **PS5 test:** final direct v0.9.1 → auto update → v0.10.5 is verified after publication; see [V0.10.5_TEST.md](V0.10.5_TEST.md).
+- **PS5 test:** final direct v0.9.1 → auto update → v0.10.5 is verified after publication; see [V0.10.5_TEST.md](docs/reports/V0.10.5_TEST.md).
 
 ## 0.10.4 release status (01.01.2027)
 
@@ -24,28 +30,28 @@ State: **01.01.2027**, repository/package version **0.10.6**.
 - **Artifacts:** GUI `6f6c1455…` (CRC32 `3d138c57`, slack A 631 / C 597 bytes), agent `b979e3af…`, installer `948b49f3…`, updater `2ec4f01a…`.
 - **Fixes in 0.10.4:** PS5 kernel process records are variable length; the legacy-agent lookup now advances by each record's own size. This fixes the 0.9.1 agent being missed and the backend remaining old. The 0.10.3 features remain: update toast, 20-second wait before reopening after a successful installer run, persistent retry guard and same-version agent replacement.
 - **Legacy first hop:** the old v0.9.1 updater retries app launch immediately until ShadowMount+ registers the new image; that old code cannot be changed by a release. From 0.10.2/0.10.4 onward the new updater owns the full update and waits 20 seconds after the installer finishes.
-- **PS5 test:** direct public v0.9.1 → auto update → v0.10.4 is verified after publication; see [V0.10.4_TEST.md](V0.10.4_TEST.md).
+- **PS5 test:** direct public v0.9.1 → auto update → v0.10.4 is verified after publication; see [V0.10.4_TEST.md](docs/reports/V0.10.4_TEST.md).
 
 ## 0.10.3 release status (01.01.2027)
 
 - **Verified locally:** 141 Python tests (140 passed, 1 skipped optional PS5Upload test), GUI A/C 46 audit tests + 37 probes + 48 special cases + 30 additional checks, updater host regression (toast, old agent stop, installer execution, new agent wait, relaunch) and installer host parser tests.
 - **Artifacts:** GUI `abd59ef2…` (CRC32 `11614da3`, slack A 631 / C 597 bytes), agent `59e489f8…`, installer `81e38ced…`, updater `566fd09c…`.
 - **Fixes in 0.10.3:** legacy 0.9.x agents without a PID in `/health` are identified through a guarded PS5 process lookup (only when exactly one other `payload.elf` exists); failed automatic completion is recorded in `update/auto_repair.txt` and does not relaunch in a loop. The 0.10.2 complete-update flow, toast and same-version installer guard are included.
-- **PS5 test:** an actual 0.10.2 test exposed the missing legacy PID and the automatic retry loop. The final 0.10.3 direct auto-update from v0.9.1 is tested after publication; see [V0.10.3_TEST.md](V0.10.3_TEST.md).
+- **PS5 test:** an actual 0.10.2 test exposed the missing legacy PID and the automatic retry loop. The final 0.10.3 direct auto-update from v0.9.1 is tested after publication; see [V0.10.3_TEST.md](docs/reports/V0.10.3_TEST.md).
 
 ## 0.10.2 release status (01.01.2027)
 
 - **Verified offline:** 141 Python tests (140 passed, 1 skipped optional legacy PS5Upload live test), GUI A/C 46 audit tests + 37 probes + 48 special cases + 30 additional checks, Worker tests, installer host tests and `verify_examples.py`.
 - **Artifacts:** GUI `134e55cb…` (CRC32 `7caec1b9`, slack A 774 / C 740 bytes), agent `414972f2…`, installer `2f2b4bf3…`, updater `2678115b…`.
 - **Update fix:** the app now downloads the release installer, shows the update toast before closing, stops the old agent, runs the installer through the ELF loader, waits for the matching agent version and relaunches. A GUI/agent mismatch after an older updater is completed automatically. Image-only fallback remains for simple update manifests without an installer asset.
-- **Tests:** host test of the updater covers the toast, stopping the old agent, sending the installer bytes, waiting for the new agent and relaunching. GUI variants cover automatic mismatch completion and installer staging. Live validation of a real GitHub update from 0.9.1 is performed after publication; see [V0.10.2_TEST.md](V0.10.2_TEST.md).
+- **Tests:** host test of the updater covers the toast, stopping the old agent, sending the installer bytes, waiting for the new agent and relaunching. GUI variants cover automatic mismatch completion and installer staging. Live validation of a real GitHub update from 0.9.1 is performed after publication; see [V0.10.2_TEST.md](docs/reports/V0.10.2_TEST.md).
 
 ## 0.10.1 release status (01.01.2027)
 
 - **Verified offline:** 141 Python tests (140 passed, 1 skipped optional legacy PS5Upload live test), GUI A/C 45 audit groups + 37 probes + 48 special cases + 30 additional checks, Worker tests, installer host tests and `verify_examples.py`.
 - **Artifacts:** GUI `3ef66f22…` (CRC32 `2e669e56`, slack A 3206 / C 3172 bytes), agent `2643fad7…`, installer `59e9015c…`.
 - **Fixed in this release:** restore recovery copies, serialized restores/native rollbacks, mandatory verification of pre-restore backups, complete-backup retention with missing mirrors, mirror repair and local recovery, import validation, deferred/retried automatic backups, bounded index behavior, read-only restore preview with save-folder deduplication, truthful automatic status, working notification preferences, batch reports, compatibility sync batching, guarded image replacement, and the HTTP test connection reset.
-- **PS5 test:** final app, agent and installer 0.10.1 were exercised on FW 14.42. The boot/autoload installer confirmed ShadowMount+ release, installed the final GUI image, updated the manifest and restarted the agent; the app wrote the 0.10.1 boot marker. A temporary manual backup passed verification and was removed; all 74 existing backup inventory entries stayed unchanged. No existing save was changed. See [V0.10.1_TEST.md](V0.10.1_TEST.md).
+- **PS5 test:** final app, agent and installer 0.10.1 were exercised on FW 14.42. The boot/autoload installer confirmed ShadowMount+ release, installed the final GUI image, updated the manifest and restarted the agent; the app wrote the 0.10.1 boot marker. A temporary manual backup passed verification and was removed; all 74 existing backup inventory entries stayed unchanged. No existing save was changed. See [V0.10.1_TEST.md](docs/reports/V0.10.1_TEST.md).
 - **Installation paths:** the autoload/boot installer update was verified. A hot transfer of the earlier first 0.10.1 installer candidate preceded a console freeze requiring a forced shutdown; that scenario was not repeated. Use the autoload path or close SaveGuard before manual installation. Notification language and the general timeout translation are intentionally unchanged.
 
 ## 0.10.0 release status (01.01.2027)
@@ -53,7 +59,7 @@ State: **01.01.2027**, repository/package version **0.10.6**.
 - **Verified offline:** 139 Python tests (138 passed, 1 skipped optional legacy PS5Upload live test), GUI A/C 45 audit groups + 37 probes + 48 special cases + 30 additional checks, Worker tests and `verify_examples.py`.
 - **Artifacts:** GUI image `b28fe6e4…` (CRC32 `43e0bd4a`, slack A 197 / C 163 bytes), installer `114b3f05…`, agent `fec259c3…`.
 - **Release changes:** various UI bug fixes (controller/focus navigation, compact search, loading states, storage cards) and silent batch-backup toasts.
-- **Hardware:** 0.10.0 release artifacts were built and verified offline; earlier hardware findings from the 0.10 development cycle are documented in the reports and remain applicable. See [V0.10.0_REPORT.md](V0.10.0_REPORT.md) for hashes and verification details.
+- **Hardware:** 0.10.0 release artifacts were built and verified offline; earlier hardware findings from the 0.10 development cycle are documented in the reports and remain applicable. See [V0.10.0_REPORT.md](docs/reports/V0.10.0_REPORT.md) for hashes and verification details.
 
 ## 1. Test status of the PS5 payload (FW 14.42)
 
@@ -179,7 +185,7 @@ Detailed hardware test on 30.12.2026 on the real PS5 (FW 14.42, jailbreak enviro
 - **`save_title_id`** read from `titleIdForSharing` in `param.json` (ELDEN RING, GTA V correctly assigned).
 - **`game_version`** `contentVersion` is from `param.json` (e.g., `01.000.000`), otherwise `"unknown"`.
 - **Cover**: `/user/appmeta/<title>/icon0.png` (PNG) for installed titles; for Save-Only titles, `/v1/icons/<title>` provides an embedded 256×256-JPEG (from public catalogs/store cover/appmeta cover). Missing both → 404/`icon_available: false`. No online query for runtime. `PPSA01721` (GTA V) uses the PS store key art as cover, `PPSA01547` (GTA VI) the icon of `PPSA38500` (same concept).
-- **Firmware** in `get_status.console.firmware` as `null` Reported.
+- **Firmware:** 0.11.0 reports the SDK firmware in `get_status.console.firmware` or `null` if detection fails. Only 14.42 has hardware coverage. Other targeted releases: **should work but untested**.
 
 ## 6. Progress, operations, file system
 

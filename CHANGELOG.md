@@ -1,5 +1,17 @@
 # Version history
 
+## 0.11.0 - 2027-01-01
+
+### Firmware compatibility
+- **14.42:** tested on hardware. **13.60, 14.00, 14.10, 14.20, 14.22, 14.23 and 14.40:** **should work but untested**. One installer for all listed versions. Compatible prerequisites are required.
+- Settings → About SaveGuard and `get_status` now show detected firmware and test coverage. The activity watcher accepts variable record sizes and skips incomplete samples to avoid spurious game exits.
+- Added a build command that checks the shared SDK startup object and rebuilds all components together.
+
+### Re-Region and community sync
+- Successful transfers now require closing SaveGuard through an explanatory dialog. Launch the target game manually, load the save, then reopen SaveGuard. New transfers require a detected launch of the target Title ID before positive or negative feedback is available.
+- Explicit reports sync online; offline reports stay queued. “Not tested in game” makes no compatibility claim. Mixed server responses now apply accepted reports and keep rejected ones pending. Added revision bounds and database error handling.
+- Confirmed Ghost of Tsushima US `PPSA02225` → Asia `PPSA03210` in gameplay on 14.42, with 12 slots transferred. Fixed stale transfer progress and profile display in the feedback dialog.
+
 ## 0.10.6 - 2027-01-01
 
 ### Console profile names
@@ -126,7 +138,7 @@
 
 - Automated GUI checks: 44 groups plus 37 probes and 48 special cases per 1080p and 4K bundle; negative controls pass.
 - Python suite: 122 tests, 121 passed, 1 skipped. `tools/verify_examples.py` passes.
-- Real PS5 (firmware 14.42): final GUI image verified with the existing agent; durable feedback flow, restart, neutral dismissal, blocked report and metadata reasons verified with isolated test data or hardware controls as documented in [V0.9.0_REPORT.md](V0.9.0_REPORT.md). Actual confirmation/failure writes, local disk faults and the complete automatic updater chain were verified offline, not on the console.
+- Real PS5 (firmware 14.42): final GUI image verified with the existing agent; durable feedback flow, restart, neutral dismissal, blocked report and metadata reasons verified with isolated test data or hardware controls as documented in [V0.9.0_REPORT.md](docs/reports/V0.9.0_REPORT.md). Actual confirmation/failure writes, local disk faults and the complete automatic updater chain were verified offline, not on the console.
 - Release assets: `saveguard_installer.elf`, `PS5-SaveGuard.exfat`, `PS5-SaveGuard-0.9.0-source.zip`, `SHA256SUMS.txt`.
 
 ## 0.8.0 - 2027-01-01

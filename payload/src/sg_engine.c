@@ -1,5 +1,7 @@
 /* SaveGuard Engine on the PS5 (MIT): repository, jobs, backups, restore, verify, retention. */
 #include "sg_engine.h"
+#include "sg_firmware.h"
+#include <ps5/kernel.h>
 #include "sg_activity.h"
 #include "sg_config.h"
 #include "sg_log.h"
@@ -1077,9 +1079,15 @@ int sg_engine_status_json(sbuf *out) {
     sbuf_printf(out, ",\"uptime_seconds\":%lld,\"data_dir\":\"%s\"},", now - g_started_ts, SG_DATA_DIR);
     sbuf_printf(out, "\"config\":{\"revision\":%d,\"path\":\"%s/config.json\",\"warnings_count\":%d},",
                 sg_config_revision(), SG_DATA_DIR, sg_config_warnings_count());
+    char firmware[6];
+    const char *support = sg_firmware_label(kernel_get_fw_version(), firmware);
     sbuf_puts(out, "\"console\":{\"connected\":true,\"adapter\":\"saveguard-agent\",\"adapter_version\":\"" SG_VERSION "\","
-                   "\"engine_version\":\"" SG_VERSION "\",\"address\":null,\"console_name\":\"PS5\",\"firmware\":null,"
-                   "\"error\":null},\"automation\":{");
+                   "\"engine_version\":\"" SG_VERSION "\",\"address\":null,\"console_name\":\"PS5\",\"firmware\":");
+    if (firmware[0]) sbuf_append_json_string(out, firmware);
+    else sbuf_puts(out, "null");
+    sbuf_puts(out, ",\"firmware_support\":");
+    sbuf_append_json_string(out, support);
+    sbuf_puts(out, ",\"error\":null},\"automation\":{");
     sbuf_printf(out, "\"enabled\":%s,\"paused\":%s,\"minimum_playtime_minutes\":%d,\"backup_destination\":",
                 cfg.enabled ? "true" : "false", g_paused ? "true" : "false", cfg.minimum_playtime_minutes);
     sbuf_append_json_string(out, cfg.backup_destination);
@@ -1251,7 +1259,7 @@ int sg_engine_storage_json(sbuf *out) {
 }
 
 /* Activity JSON parsed for play time lookup (returns total_seconds or 0). */
-static long long play_seconds_of(const char *title_id, const char *save_title_id) {
+static long long play_seconds_of(const char *title_id, const char *save_title_id, long long *launches) {
     sbuf act;
     sbuf_init(&act);
     sg_activity_json(&act);
@@ -1263,6 +1271,9 @@ static long long play_seconds_of(const char *title_id, const char *save_title_id
         for (size_t i = 0; i < sg_jlen(titles); i++) {
             const jval *t = sg_jat(titles, i);
             const char *tid = sg_jstr(sg_jget(t, "title_id"));
+            /* Shared save IDs do not prove that this particular release ran. */
+            if (tid && strcmp(tid, title_id) == 0)
+                *launches = sg_jint(sg_jget(t, "launches"), 0);
             if (tid && (strcmp(tid, title_id) == 0 || (save_title_id && strcmp(tid, save_title_id) == 0))) {
                 total += sg_jint(sg_jget(t, "total_seconds"), 0);
             }
@@ -1392,8 +1403,10 @@ int sg_engine_games_json(sbuf *out) {
         if (last_at[0]) sbuf_append_json_string(out, last_at); else sbuf_puts(out, "null");
         sbuf_puts(out, ",\"last_backup_id\":");
         if (last_id[0]) sbuf_append_json_string(out, last_id); else sbuf_puts(out, "null");
-        sbuf_printf(out, ",\"backup_count\":%d,\"total_play_seconds\":%lld", backup_count,
-                    play_seconds_of(g->title_id, g->save_title_id));
+        long long launches = 0;
+        long long seconds = play_seconds_of(g->title_id, g->save_title_id, &launches);
+        sbuf_printf(out, ",\"backup_count\":%d,\"total_play_seconds\":%lld,\"launches\":%lld",
+                    backup_count, seconds, launches);
         sg_gamedb_append_game_fields(out, g->title_id);
         sbuf_putc(out, '}');
     }

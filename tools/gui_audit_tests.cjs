@@ -785,6 +785,7 @@ test('26 port job: loading cancel, running modal lock/background, result reopene
     { ...d.games[0], title_id: 'INST1', concept_id: 101, db_game_key: 'k1', name: 'Inst Game', installed: true, has_save: true, db_region: 'EU', users: [{ user_id: 'u1' }] },
     { ...d.games[1], title_id: 'SAVE1', concept_id: 101, db_game_key: 'k1', name: 'Save Game', installed: false, has_save: true, db_region: 'US', users: [{ user_id: 'u1', last_backup_id: 'backup_000003' }] }
   ];
+  d.games[0].launches = 4;
   const { app, w, env } = await makeWorld({ games: d.games, savesBackedUp: true });
   w.custom.get_game_variants = async () => ({ variants: [{ title_id: 'INST1', name: 'Inst Game', region: 'EU', platform: 'PS5' }] });
   w.custom.check_reregion = async () => ({ status: 'confirmed', transfer_supported: true, native_transfer: { supported: true } });
@@ -810,25 +811,47 @@ test('26 port job: loading cancel, running modal lock/background, result reopene
   t = app.last().text;
   assert(t.includes('Portierung läuft … 40 %') || t.includes('Portierung läuft'), 'background banner shows progress');
   assert(app.byKey('portShow'), 'show port button');
+  const fs = env.sandbox.__mockFS, rename = fs.rename;
+  fs.rename = () => { throw Error('disk full'); };
   nativeDef.resolve({ ok: true, slots_installed: 2, slots_total: 2, mirrors_skipped: 0, target_overwritten: false, snapshot_dir: '/data/snap/port1', compatibility_status: 'technically_installed_unconfirmed', in_game_confirmed: false });
   await app.flush(80); await app.settle();
-  t = app.last().text; assert(t.includes('Portierung abgeschlossen') && app.byKey('portShow'), 'background finished banner');
-  await app.pressKey('portShow'); await app.flush(10); await app.settle();
+  assert(app.byKey('portRetrySave') && !app.byKey('portExit') && !app.byKey('portClose'));
+  fs.rename = rename;
+  await app.pressKey('portRetrySave'); await app.settle();
   t = app.last().text;
-  assert(t.includes('Portierung abgeschlossen') && t.includes('/data/snap/port1') && app.byKey('portClose') && app.byKey('portConfirmOk'), 'result shown after reopen');
+  assert(t.includes('Portierung abgeschlossen') && t.includes('/data/snap/port1') && t.includes('Starte dann das Zielspiel'));
+  app.back(); await app.settle();
+  assert(app.byKey('portExit') && !app.byKey('portConfirmOk') && !app.byKey('portConfirmBad') && !app.byKey('portConfirmUntested') && !app.byKey('portClose'));
   const savedPort = JSON.parse(env.files.get('/data/PS5SaveGuard/saveguard-last-port.json'));
   assert.strictEqual(savedPort.pending, true, 'port feedback persisted as pending');
   assert.strictEqual(savedPort.snapshot_dir, '/data/snap/port1', 'pending port snapshot stored');
   assert(savedPort.gn && savedPort.tn, 'pending port names stored');
-  await app.pressKey('portClose'); await app.settle();
-  assert(!app.byKey('portConfirmOk') && !app.byKey('portClose'), 'closed result does not immediately reopen in same session');
+  assert.strictEqual(savedPort.launches, 4);
+  const exits = [];
+  env.sandbox.__ps5ReactNative.exit = flag => exits.push(flag);
+  await app.pressKey('portExit'); await app.settle();
+  assert.deepStrictEqual(exits, [false]);
+  assert(!w.calls.some(c => c.method === 'set_save_compatibility'));
   assert.strictEqual(JSON.parse(env.files.get('/data/PS5SaveGuard/saveguard-last-port.json')).pending, true, 'unanswered feedback remains pending');
-  // A second success must preserve the unanswered first port, even for the same pair.
-  w.custom.native_reregion_backup = async () => ({ ok: true, snapshot_dir: '/data/snap/port2', slots_installed: 2, slots_total: 2 });
-  app.buttons().find(b => b.props.focusKey?.startsWith('rePort_')).props.onPress();
-  await app.flush(40); await app.settle();
-  await app.pressKey('portOverwrite'); await app.pressKey('portRun'); await app.flush(80); await app.settle();
-  const second = JSON.parse(env.files.get('/data/PS5SaveGuard/saveguard-last-port.json'));
+  const file = '/data/PS5SaveGuard/saveguard-last-port.json';
+  const restart = games => makeWorld({ games, savesBackedUp:true, files:{ [file]: env.files.get(file) } });
+  const wrong = await restart([d.games[0], {...d.games[1], launches:99}]);
+  assert(!wrong.app.byKey('portConfirmOk') && !wrong.app.byKey('portConfirmBad') && wrong.app.byKey('portConfirmUntested'));
+  const again = await restart([{...d.games[0], launches:5}, d.games[1]]);
+  assert(again.app.byKey('portConfirmOk') && again.app.byKey('portConfirmBad') && again.app.last().text.includes('Hat der Spielstand'));
+  await again.app.pressKey('portClose'); await again.app.settle();
+  again.w.custom.get_game_variants = w.custom.get_game_variants;
+  again.w.custom.check_reregion = w.custom.check_reregion;
+  again.w.custom.native_reregion_backup = async () => ({ ok: true, snapshot_dir: '/data/snap/port2', slots_installed: 2, slots_total: 2 });
+  const a = again.app;
+  await a.pressKey('navTab3'); await a.flush(30); await a.settle();
+  a.byKey('reCard_INST1').props.onPress(); await a.settle();
+  a.buttons().find(b => b.props.focusKey?.startsWith('rePort_')).props.onPress();
+  await a.flush(40); await a.settle();
+  await a.pressKey('portOverwrite'); await a.pressKey('portRun'); await a.flush(80); await a.settle();
+  assert(a.byKey('portExit'));
+  assert(!a.last().text.includes('Portierung läuft'), 'clear stale progress on success');
+  const second = JSON.parse(again.env.files.get(file));
   assert.strictEqual(second.snapshot_dir, '/data/snap/port2');
   assert.strictEqual(second.earlier.length, 1);
   assert.strictEqual(second.earlier[0].snapshot_dir, savedPort.snapshot_dir);
@@ -956,7 +979,9 @@ test('community compatibility sync uploads explicit reports, imports updates and
       const body = JSON.parse(opts.body || '{}');
       w.syncRequests.push({ url, method: opts.method, body });
       if (netMode === 'fail') { snaps.set(id, { id, state: 'failed', status: 0, error: 'offline' }); return id; }
-      const out = JSON.stringify({ ok: true, revision: 9, accepted: body.reports.map(r => ({ ...r, revision: 9 })), rejected: [], entries: [remote] });
+      const partial = netMode === 'partial';
+      const accepted = (partial ? body.reports.slice(1) : body.reports).map(r => ({ ...r, revision: 9 }));
+      const out = JSON.stringify({ ok: true, revision: 9, accepted, rejected: partial ? [{index:0,reason:'invalid_status'}] : [], entries: [remote] });
       snaps.set(id, { id, state: 'completed', status: 200, body: out, total: out.length, received: out.length, written: out.length, bytesPerSecond: 1, connections: 1, retries: 0, bufferedBytes: 0 });
       return id;
     };
@@ -969,9 +994,29 @@ test('community compatibility sync uploads explicit reports, imports updates and
   assert(w.syncRequests.length === 1 && w.syncRequests[0].url === 'https://sync.test/v1/compat/sync' && w.syncRequests[0].method === 'POST', 'sync POST endpoint');
   assert(w.syncRequests[0].body.reports.length === 1 && w.syncRequests[0].body.reports[0].source_title_id === 'PPSA01717' && !('notes' in w.syncRequests[0].body.reports[0]), 'explicit report uploaded');
   assert(w.applied && w.applied.revision === 9 && w.applied.accepted.length === 1 && w.applied.entries.length === 1 && w.applied.entries[0].status === 'incompatible', 'remote entries applied through agent');
+  const partial = await makeWorld({config:{...base.config,compat_sync_url:'https://sync.test'},setup(e,world) {
+    setup(e,world,'partial');
+    world.custom.export_save_compatibility_sync = async () => ({available:true,pending:2,reports:[{...report,status:'unknown'}, report]});
+  }});
+  await pump(partial.app,partial.env);
+  assert.strictEqual(partial.w.applied.accepted.length,1);
+  assert.strictEqual(partial.w.applied.accepted[0].status,'confirmed');
+  assert.strictEqual(partial.w.syncRequests.length,1);
   // Offline: feedback is still saved locally and no apply happens
   const path = '/data/PS5SaveGuard/saveguard-last-port.json';
   const pending = { backup_id: 'backup_000099', backup_title_id: 'PPSA01717', target_title_id: 'PPSA01716', user_id: 'u1', snapshot_dir: '/data/snap/pending', created_at: '01.01.2027 12:00 UTC', slots: 5, st: 5, ms: 2, ow: true, gn: 'NFS Unbound', tn: 'NFS Unbound US', pending: true };
+  for (const [key,status] of [['portConfirmOk','confirmed'],['portConfirmBad','incompatible'],['portConfirmUntested',null]]) {
+    let dirty = [];
+    const x = await makeWorld({ files:{[path]:JSON.stringify({...pending, launches:1})}, games:[{...base.games[0],title_id:pending.target_title_id,launches:2}], config:{...base.config,compat_sync_url:'https://sync.test'}, setup(e,world) {
+      setup(e,world,'ok');
+      world.custom.set_save_compatibility = async p => { dirty = [{...report,status:p.status,tested_at:p.tested_at}]; return {ok:true}; };
+      world.custom.export_save_compatibility_sync = async () => ({available:true,reports:dirty,pending:dirty.length});
+    }});
+    await pump(x.app,x.env);
+    await x.app.pressKey(key); await pump(x.app,x.env);
+    assert.deepStrictEqual(x.w.syncRequests.flatMap(r=>r.body.reports.map(p=>p.status)),status?[status]:[]);
+    if (status) assert.strictEqual(x.w.applied.accepted[0].status,status);
+  }
   const off = await makeWorld({ files: { [path]: JSON.stringify(pending) }, config: { ...base.config, compat_sync_url: 'https://sync.test' }, methods: base.methods, setup: (e, world) => setup(e, world, 'throw') });
   await pump(off.app, off.env);
   await off.app.pressKey('portConfirmOk'); await off.app.flush(50); await off.app.settle();
@@ -1293,6 +1338,14 @@ test('51/52/53/56/58 tone colors, focus/active/selected distinction, translation
   assert(t.includes('GUI-Version') && t.includes('Agent-Version') && t.includes(APP_VERSION), 'GUI/agent versions separate');
   assert(t.includes('Re-Region: Beta') && app.byKey('aboutReRegion'), 'Re-Region Beta shown in About');
   assert(t.includes('Die Bestätigung wird nie automatisch gesetzt.'), 'Re-Region verification hint in About');
+  for (const [firmware, firmware_support] of [['13.60','should work but untested'],['14.42','tested'],['14.43','unverified']]) {
+    const status = baseWorldData().status;
+    status.console = {...status.console, firmware, firmware_support};
+    const fw = await makeWorld({status});
+    await fw.app.pressKey('navTab5'); await fw.app.flush(30); await fw.app.settle();
+    await fw.app.pressKey('rowPanelAbout'); await fw.app.settle();
+    assert(fw.app.last().text.includes(`PS5 FW ${firmware} · ${firmware_support}`));
+  }
   // missing keys recorded by instrumented translate
   for (const lang of ['de', 'en', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'tr', 'ru']) {
     // switch language menu selects

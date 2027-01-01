@@ -13,7 +13,7 @@ EBOOT_SIZE = 41186313
 
 NEW_HELPERS = r'''var profileNames = {};
 var learnProfiles = (list) => { if (!Array.isArray(list)) return; for (const u of list) { if (u && typeof u === "object" && typeof u.user_id === "string" && u.user_id && typeof u.user_name === "string" && u.user_name) profileNames[u.user_id] = u.user_name; } };
-var profileLabel = (id) => { if (typeof id !== "string" || !id) return ""; return profileNames[id] || id; };
+var profileLabel = (id) => { if (typeof id !== "string" || !id) return ""; return profileNames[id] || profileNames["user_" + id] || id; };
 var regionName = (r) => { r = String(r || "").toUpperCase(); return r === "AS" ? "ASIA" : r; };
 var compatTone = (s) => s === "confirmed" ? "accent" : (s === "incompatible" || s === "unsupported") ? "danger" : "normal";
 var compatLabel = (s, t) => ({ confirmed: t("Bestätigt"), partial: t("Teilweise"), unknown: t("Unbekannt"), incompatible: t("Inkompatibel"), unsupported: t("Nicht unterstützt"), identical_version: t("Gleiche Version"), untested: t("Nicht im Spiel getestet") }[s] || s || t("Unbekannt"));
@@ -36,7 +36,7 @@ return r;
 };
 var fmtSaveTime = (sec) => { var n = Number(sec); if (!n) return "–"; return fmtEpoch(n * 1000); };
 var ymdNow = () => { var m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(fmtEpoch(Date.now())); return m ? m[3] + "-" + m[2] + "-" + m[1] : "1970-01-01"; };
-var PORT_HINT = "Bitte starte das Zielspiel und prüfe, ob der Spielstand geladen wird. Die Bestätigung wird nie automatisch gesetzt.";
+var PORT_HINT = "Bestätige, um SaveGuard zu schließen. Starte dann das Zielspiel und lade den Spielstand. Öffne SaveGuard danach erneut und melde das Ergebnis.";
 var portPath = (fs, base) => fs.dataDir + "/saveguard-last-port" + (!base || base === defaultBase ? "" : "-" + base.replace(/[^a-zA-Z0-9.]/g, "_")) + ".json";
 var readLastPort = (fs, path) => {
 if (!fs.exists(path)) return null;
@@ -1011,6 +1011,17 @@ EXTRA_TR["Ungetestet"] = ["Untested", "Non testé", "No probado", "Non testato",
 EXTRA_TR["Unterstützt"] = ["Supported", "Pris en charge", "Compatible", "Supportato", "Compatível", "Ondersteund", "Obsługiwane", "Destekleniyor", "Поддерживается"]
 EXTRA_TR["Die Datenbankdatei ist ungültig. Die bisherige Datenbank bleibt erhalten."] = ["The database file is invalid. The previous database is kept.", "Le fichier de base de données est invalide. La base précédente est conservée.", "El archivo de base de datos no es válido. Se conserva la base anterior.", "Il file del database non è valido. Il database precedente viene conservato.", "O arquivo do banco de dados é inválido. O banco de dados anterior é mantido.", "Het databasebestand is ongeldig. De vorige database blijft behouden.", "Plik bazy danych jest nieprawidłowy. Poprzednia baza danych zostaje zachowana.", "Veritabanı dosyası geçersiz. Önceki veritabanı korunur.", "Файл базы данных недействителен. Предыдущая база данных сохранена."]
 EXTRA_TR["Die Datenbank konnte nicht ersetzt werden. Die bisherige Datenbank bleibt erhalten."] = ["The database could not be replaced. The previous database is kept.", "La base de données n'a pas pu être remplacée. La base précédente est conservée.", "No se pudo reemplazar la base de datos. Se conserva la base anterior.", "Non è stato possibile sostituire il database. Il database precedente viene conservato.", "Não foi possível substituir o banco de dados. O banco de dados anterior é mantido.", "De database kon niet worden vervangen. De vorige database blijft behouden.", "Nie udało się zastąpić bazy danych. Poprzednia baza danych zostaje zachowana.", "Veritabanı değiştirilemedi. Önceki veritabanı korunur.", "Не удалось заменить базу данных. Предыдущая база данных сохранена."]
+EXTRA_TR["Bestätige, um SaveGuard zu schließen. Starte dann das Zielspiel und lade den Spielstand. Öffne SaveGuard danach erneut und melde das Ergebnis."] = [
+    "Confirm to close SaveGuard. Start the target game and load the save. Reopen SaveGuard to report the result.",
+    "Confirmez pour fermer SaveGuard. Lancez le jeu cible et chargez la sauvegarde. Rouvrez SaveGuard pour indiquer le résultat.",
+    "Confirma para cerrar SaveGuard. Inicia el juego de destino y carga la partida. Vuelve a abrir SaveGuard e indica el resultado.",
+    "Conferma per chiudere SaveGuard. Avvia il gioco di destinazione e carica il salvataggio. Riapri SaveGuard e indica il risultato.",
+    "Confirme para fechar o SaveGuard. Inicie o jogo de destino e carregue o save. Reabra o SaveGuard e informe o resultado.",
+    "Bevestig om SaveGuard te sluiten. Start het doelspel en laad de save. Open SaveGuard opnieuw om het resultaat te melden.",
+    "Potwierdź zamknięcie SaveGuard. Uruchom grę docelową i wczytaj zapis. Otwórz ponownie SaveGuard i zgłoś wynik.",
+    "SaveGuard'ı kapatmak için onayla. Hedef oyunu başlat ve kaydı yükle. SaveGuard'ı tekrar aç ve sonucu bildir.",
+    "Подтвердите выход из SaveGuard. Запустите целевую игру и загрузите сохранение. Снова откройте SaveGuard и сообщите результат."]
+EXTRA_TR["Kein Start des Zielspiels erkannt."] = ["No target game launch detected.", "Aucun lancement du jeu cible détecté.", "No se detectó el inicio del juego de destino.", "Avvio del gioco di destinazione non rilevato.", "Início do jogo de destino não detectado.", "Geen start van het doelspel gedetecteerd.", "Nie wykryto uruchomienia gry docelowej.", "Hedef oyunun açıldığı algılanmadı.", "Запуск целевой игры не обнаружен."]
 TR_JS = 'var EXTRA_TR = ' + json.dumps(EXTRA_TR, ensure_ascii=False, separators=(',', ':')) + ';\nfor (var __k in EXTRA_TR) { if (!translations[__k]) translations[__k] = EXTRA_TR[__k]; }\n'
 
 
@@ -1979,6 +1990,7 @@ if (!/^\d+$/.test(text) || Number(text) < min || Number(text) > max) { setMessag
 patchConfig(key, Number(text));
 });
 const navigate = (index) => {
+if (port?.phase === "exit") return;
 focusGenRef.current++; if (focusTimerRef.current) { clearTimeout(focusTimerRef.current); focusTimerRef.current = null; } focusAfterRef.current = null;
 restoreReq.current++;
 if (planBusy) setPlanBusy(false);
@@ -2029,7 +2041,7 @@ return true;
 };
 const back = () => {
 if (confirm) { const trig = confirmTriggerRef.current; setConfirm(null); setConfirmPage(0); setMessage(""); if (trig) focusAfterRef.current = { keys: [trig] }; return true; }
-if (port && !portHidden) { if (port.phase === "running") return true; setPort(null); return true; }
+if (port && !portHidden) { if (port.phase === "running" || port.phase === "exit") return true; setPort(null); return true; }
 if (logSel) { setLogSel(null); focusAfterRef.current = { keys: ["log_" + logSel.uid] }; return true; }
 if (customEdit) { settingsBackRef.current = "opt_" + customEdit.row + "_custom"; setCustomEdit(null); return true; }
 if (settingsMenu) { setSettingsMenu(null); return true; }
@@ -2531,10 +2543,12 @@ if (callErr) throw callErr;
 if (ep !== connectionRevision.current || !mounted.current) return;
 const rec = { backup_id: p.backup.backup_id, backup_title_id: p.backup.title_id, target_title_id: p.target.title_id, user_id: r.user_id || p.backup.user_id || "", snapshot_dir: r.snapshot_dir || "", created_at: fmtEpoch(Date.now()), slots: r.slots_installed || 0, st: r.slots_total || 0, ms: r.mirrors_skipped || 0, ow: !!r.target_overwritten, gn: p.backup.game_name || p.backup.name || p.backup.title_id, tn: (p.target && (p.target.name || p.target.canonical_name)) || p.target.title_id, pending: true };
 rec.id = Date.now();
+rec.launches = targetGame?.launches ?? 0;
 rec.earlier = pendingPorts(diskPort.current).map(({ earlier, ...item }) => item);
 fbOffered.current.push(portKey(rec));
-if (savePort(rec)) setMessage(t("Portierung abgeschlossen – bitte im Spiel prüfen."));
-setPort((x) => x && x.jobId === jobId ? { ...x, record: rec, phase: "done", result: r, error: "", progress: null, unknown: false } : x);
+if (savePort(rec)) setMessage("");
+setPortHidden(false);
+setPort((x) => x && x.jobId === jobId ? { ...x, record: rec, phase: "exit", result: r, error: "", progress: null, unknown: false } : x);
 } catch (e) {
 done = true;
 const why = rpcReason(e), msg = reasonLabel(why, t);
@@ -2543,9 +2557,11 @@ setPort((x) => x && x.jobId === jobId ? { ...x, phase: unknown ? "unknown" : "er
 setMessage(msg);
 } finally { done = true; mutation.current = false; setSafe(() => setBusy(false)); refresh(true); }
 };
+const needsLaunch = p => p.record?.launches != null && !data.games?.some(g => g.title_id === p.record.target_title_id && g.launches > p.record.launches);
 const submitPortCompat = async (statusVal) => {
 const p = portRef.current;
 if (!p?.record || !p.result || p.result._confirmed || mutation.current || portDirty || !online) return;
+if (p.phase === "exit" || (statusVal !== "untested" && needsLaunch(p))) return;
 const key = portKey(p.record);
 try {
 if (JSON.stringify(readLastPort(FileSystem, portFile.current)) !== JSON.stringify(lastPort) || !pendingPorts(lastPort).some(x => portKey(x) === key)) throw Error();
@@ -2561,7 +2577,8 @@ reChecksEpoch.current++; reChecksRef.current = {}; setReChecks({}); setReRefresh
 loadGdbInfo(true);
 }
 const upd = portKey(lastPort) === key ? { ...lastPort, pending: false, feedback: statusVal } : { ...lastPort, earlier: lastPort.earlier.filter(x => portKey(x) !== key) };
-if (savePort(upd)) { setMessage(statusVal === "confirmed" ? t("Im Spiel bestätigt.") : statusVal === "untested" ? t("Nicht im Spiel getestet") : t("Als nicht kompatibel gespeichert.")); if (statusVal !== "untested") syncCompat(); }
+savePort(upd);
+if (statusVal !== "untested") syncCompat();
 setPort((x) => x?.record === p.record ? { ...x, error: "", result: { ...x.result, _confirmed: statusVal } } : x);
 } catch (e) { setMessage(reasonLabel(rpcReason(e), t)); }
 finally { mutation.current = false; setSafe(() => setBusy(false)); refresh(true); }
@@ -2579,13 +2596,14 @@ const exp = await longClient.current("export_save_compatibility_sync");
 const reports = (exp.reports || []).slice(0, 50);
 const res = await compatSyncHttp(url + "/v1/compat/sync", { reports });
 const out = JSON.parse(res.body);
-if (res.status < 200 || res.status >= 300 || !out.ok || out.accepted.length < reports.length) throw Error();
+if (res.status < 200 || res.status >= 300 || !out.ok) throw Error();
 if (ep !== connectionRevision.current || !mounted.current) return;
-await longClient.current("apply_save_compatibility_sync", { revision: Number(out.revision), accepted: out.accepted, entries: out.entries });
+const applied = await longClient.current("apply_save_compatibility_sync", { revision: Number(out.revision), accepted: out.accepted, entries: out.entries });
 if (ep !== connectionRevision.current || !mounted.current) return;
-if (reports.length === 50 && !out.rejected?.length) compatSyncAgain.current = true;
+if (reports.length === 50 && applied.accepted && applied.pending) compatSyncAgain.current = true;
 reChecksEpoch.current++; reChecksRef.current = {}; setReChecks({}); setReRefreshTick(v => v + 1);
 loadGdbInfo(true);
+if (out.accepted.length < reports.length) throw Error();
 } catch (e) { setMessage("Sync: " + t("Fehlgeschlagen")); } finally {
 compatSyncBusy.current = false;
 if (compatSyncAgain.current) { compatSyncAgain.current = false; syncCompat(); }
@@ -3391,9 +3409,10 @@ h(Tx, { size: "section", children: t("Über SaveGuard") }),
 aboutClose("aboutStart"),
 hs(Tx, { size: "hint", children: [t("GUI-Version"), ": v", APP_VERSION] }),
 hs(Tx, { size: "hint", children: [t("Agent-Version"), ": ", status?.service?.backend_version || "–"] }),
+status?.console?.firmware_support && hs(Tx, { size: "hint", tone: status.console.firmware_support === "tested" ? "accent" : "warning", children: ["PS5 FW ", status.console.firmware || "–", " · ", status.console.firmware_support] }),
 ...stInfo.lines.map((l, i) => h(Tx, { size: "hint", children: l }, i)),
 stInfo.warning ? h(Tx, { tone: "warning", size: "hint", children: stInfo.warning }) : null,
-focusHint("aboutReRegion", [t("Re-Region"), ": Beta · ", t(PORT_HINT)]),
+focusHint("aboutReRegion", [t("Re-Region"), ": Beta · ", t("Bitte starte das Zielspiel und prüfe, ob der Spielstand geladen wird. Die Bestätigung wird nie automatisch gesetzt.")]),
 data.warnings.length > 0 ? hs(F, { children: [
 h(Tx, { tone: "danger", children: t("Konfigurationswarnungen") }),
 ...data.warnings.map((w, i) => focusHint("warning_" + i, [w.field || "", ": ", w.message || w.reason || JSON.stringify(w)]))
@@ -3696,7 +3715,7 @@ body.push(hs(Tx, { size: "hint", children: [t("Slots installiert"), ": ", r.slot
 if (r.snapshot_dir) body.push(hs(Tx, { size: "hint", children: [t("Snapshot"), ": ", r.snapshot_dir] }));
 if (portDirty) body.push(h(Tx, { tone: "danger", children: portError }));
 else if (r._confirmed) body.push(hs(Tx, { tone: r._confirmed === "incompatible" ? "danger" : "accent", size: "hint", children: [t("Gespeichert"), ": ", compatLabel(r._confirmed, t)] }));
-else body.push(h(Tx, { size: "hint", children: t(PORT_HINT) }), h(Tx, { children: t("Hat der Spielstand im Zielspiel funktioniert?") }));
+else body.push(h(Tx, { children: t(p.phase === "exit" ? PORT_HINT : needsLaunch(p) ? "Kein Start des Zielspiels erkannt." : "Hat der Spielstand im Zielspiel funktioniert?") }));
 } else if (!p.target) {
 body.push(h(Tx, { size: "hint", children: t("Zielversion auswählen") }));
 if (p.variants && p.variants.length) {
@@ -3733,11 +3752,18 @@ actions.push(h(Button2, { title: t("Im Hintergrund weiter"), focusKey: "portBg",
 } else if (p.result) {
 if (portDirty) actions.push(h(Button2, { title: t("Erneut versuchen"), autoFocus: true, focusKey: "portRetrySave", action: retryPort }));
 else {
-if (!p.result._confirmed && !locked) actions.push(h(Button2, { title: t("Im Spiel bestätigt"), focusKey: "portConfirmOk", action: () => submitPortCompat("confirmed") }));
-if (!p.result._confirmed && !locked) actions.push(h(Button2, { title: t("Hat nicht funktioniert"), focusKey: "portConfirmBad", action: () => submitPortCompat("incompatible") }));
-if (!p.result._confirmed && !locked) actions.push(h(Button2, { title: t("Nicht im Spiel getestet"), autoFocus: true, focusKey: "portConfirmUntested", action: () => submitPortCompat("untested") }));
+if (p.phase === "exit") actions.push(h(Button2, { title: "SaveGuard: " + t("Schließen"), autoFocus: true, focusKey: "portExit", action: () => {
+try { host().exit(false); } catch { setPort(x => ({ ...x, error: t("Fehlgeschlagen") })); }
+} }));
+else if (!p.result._confirmed && !locked) {
+if (!needsLaunch(p)) {
+actions.push(h(Button2, { title: t("Im Spiel bestätigt"), focusKey: "portConfirmOk", action: () => submitPortCompat("confirmed") }));
+actions.push(h(Button2, { title: t("Hat nicht funktioniert"), focusKey: "portConfirmBad", action: () => submitPortCompat("incompatible") }));
 }
-actions.push(h(Button2, { title: t("Schließen"), focusKey: "portClose", action: closePort }));
+actions.push(h(Button2, { title: t("Nicht im Spiel getestet"), autoFocus: true, focusKey: "portConfirmUntested", action: () => submitPortCompat("untested") }));
+}
+}
+if (p.phase !== "exit") actions.push(h(Button2, { title: t("Schließen"), focusKey: "portClose", action: closePort }));
 } else if (p.loading) {
 actions.push(h(Button2, { title: t("Abbrechen"), autoFocus: true, focusKey: "portCancel", action: closePort }));
 } else if (p.target) {
@@ -3762,7 +3788,7 @@ const kindWord = b ? (b.kind === "backup_all" ? t("Sicherung") : b.kind === "del
 const cur = b ? (b.kind === "backup_all" ? t("Sicherung läuft: {0}", b.name || "…") : b.kind === "delete_all" ? (b.name ? t("Sicherung wird gelöscht: {0}", b.name) : t("Sicherungen werden gelöscht …")) : t("Wiederherstellung läuft: {0}", b.name || "…")) : "";
 const scope = b && b.scope ? (b.scope === "installed" ? t("Nur installierte Spiele") : b.scope === "all" && b.kind !== "delete_all" ? t("Alle Spielstände") : "") : "";
 let help;
-if (modalOpen) help = (port && !portHidden && port.phase === "running") ? t("X Auswählen") : t("X Auswählen · O Zurück");
+if (modalOpen) help = (port && !portHidden && (port.phase === "running" || port.phase === "exit")) ? t("X Auswählen") : t("X Auswählen · O Zurück");
 else if (b) help = t("X Auswählen · O Zurück");
 else if (tab === 1 && !gameId) help = t("L1 / R1  Menü · L2 / R2  Filter · X  Auswahl · O  Zurück · Options  Einstellungen");
 else if (tab === 5) help = t("L1 / R1  Menü · X  Auswählen · O  Zurück");
@@ -4002,10 +4028,20 @@ def _optimize_translations(text):
         # TR_JS never overwrites base rows, so duplicate EXTRA_TR rows are dead weight.
         if k not in packed and (_json.dumps(k, ensure_ascii=False)[1:-1] in rest):
             kept[k] = '|'.join(row)
+    # Compress recurring words in translation values only. Keep keys untouched.
+    words = ['SaveGuard', 'backup', 'sauvegarde', 'salvataggio', 'destinazione']
+    unpack = 'function unpackRow(s){return s.replace(/~([0-4])/g,(_,i)=>'+_json.dumps(words)+'[i]).split("|")}'
+    for table in (packed, kept):
+        for key, value in table.items():
+            if '~' in value:
+                raise ValueError('Reserved translation marker in ' + key)
+            for i, word in enumerate(words):
+                value = value.replace(word, '~' + str(i))
+            table[key] = value
     return (text[:ba] + _json.dumps(packed, ensure_ascii=False, separators=(',', ':'))
-            + ';for(var __bk in translations) translations[__bk]=translations[__bk].split("|");'
+            + ';' + unpack + 'for(var __bk in translations) translations[__bk]=unpackRow(translations[__bk]);'
             + text[be:ea] + _json.dumps(kept, ensure_ascii=False, separators=(',', ':'))
-            + ';for(var __ek in EXTRA_TR) EXTRA_TR[__ek]=EXTRA_TR[__ek].split("|");' + text[ee:])
+            + ';for(var __ek in EXTRA_TR) EXTRA_TR[__ek]=unpackRow(EXTRA_TR[__ek]);' + text[ee:])
 
 
 def patch_bundle(text, nm):

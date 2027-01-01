@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the PS5-React helper payloads updater.elf and relauncher.elf (FW 14.42).
+"""Build the PS5-React helper payloads updater.elf and relauncher.elf for PS5.
 
 Sources: tools/updater/updater.c and relauncher.c (from ps5-react, GPL-3.0-or-later,
 see tools/updater/LICENSE.ps5-react). They are shipped inside the GUI exfat so the

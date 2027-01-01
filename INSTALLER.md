@@ -12,6 +12,11 @@ The installer checks two files. The **app image** contains the interface you see
 
 The tested console used firmware 14.42, kstuff, an ELF loader at `127.0.0.1:9021` and ShadowMount+ at `127.0.0.1:10101`. The loader starts the agent. ShadowMount+ makes the app image available to the system.
 
+The same installer targets **13.60, 14.00, 14.10, 14.20, 14.22, 14.23 and 14.40**:
+**should work but untested**. Use compatible versions of all prerequisites.
+Only **14.42** has been tested on hardware. Check Settings → About SaveGuard
+and verify a non-destructive backup before attempting restore or Re-Region.
+
 ## Recommended autoload order
 
 In Payload Manager, arrange the autoload entries in this order, from top to bottom.

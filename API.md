@@ -237,7 +237,7 @@ Result:
   "console": {
     "connected": true, "adapter": "saveguard-agent", "adapter_version": "0.2.1",
     "engine_version": "0.2.1", "address": null,
-    "console_name": "PS5", "firmware": null, "error": null
+    "console_name": "PS5", "firmware": "14.42", "firmware_support": "tested", "error": null
   },
   "automation": {
     "enabled": true, "paused": false, "minimum_playtime_minutes": 10,
@@ -256,7 +256,8 @@ Result:
 - `service.mode`: `"console"` (PS5 payload), `"mock"` (Python mock) or `"live"` (old PS5Upload tool). `service.state`: `"running"`; `data_dir` is in Console mode `/data/PS5SaveGuard`.
 - `active_operation`/`last_operation`: Short form `{operation_id, operation, state, progress_percent, game_name, title_id, backup_id, error_code}` or `null`.
 - `current_session` (when a game is running): `{title_id, game_name, started_at, elapsed_seconds, console_lost}` (`console_lost` is always `false` in console mode).
-- `console.connected` is always `true` in console mode (the payload is running on the console), in mock `true`; in old live mode `false`, if the PS5 does not respond. `firmware` is `null` in console mode, (the kernel-`uname` output of the PS5 is not a firmware specification).
+- `console.connected` is always `true` in console mode and mock mode. The legacy live adapter reports `false` if the PS5 does not respond.
+- Since 0.11.0 the console agent reads `console.firmware` from the SDK, e.g. `"14.42"` or `null` when unavailable. `console.firmware_support` is `"tested"` for 14.42, `"should work but untested"` for 13.60, 14.00, 14.10, 14.20, 14.22, 14.23 and 14.40, `"unverified"` for other versions, or `"unknown"` if detection failed. This describes test coverage and does not change authorizations.
 - `backups.counts` counts `missing` if `payload.zip` is missing, regardless of the stored status; `verified` counts only actual verified archives.
 
 ### `get_version`
@@ -366,7 +367,7 @@ Result:
         }
       ],
       "last_backup_at": "2026-12-30T04:30:51Z", "last_backup_id": "backup_000016",
-      "backup_count": 3, "total_play_seconds": 9300
+      "backup_count": 3, "total_play_seconds": 9300, "launches": 8
     }
   ],
   "current_title_id": null,
@@ -374,6 +375,10 @@ Result:
   "updated_at": "2026-12-30T09:30:51Z"
 }
 ```
+
+Since 0.11.0, `launches` counts process starts observed by the agent for the exact
+Title ID, across profiles. Unlike play time it excludes shared save IDs. A new
+launch enables the feedback question; only the player's answer reports a test.
 
 - `games` contains games from `/user/appmeta/*/param.json` (console mode; `origin: "agent"`) or from the Mock/PS5Upload adapter and additionally pure "Save-only" entries for game levels, for which no installed game was found (`origin: "save_only"`, `installed: false`). In an installed game with different Save title ID (e.g. ELDEN RING `PPSA04609` → `PPSA03169`) the game levels will be the installed game
   allocated (`save_title_id`).

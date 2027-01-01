@@ -1,11 +1,12 @@
 # Native Re-Region (Beta) — tested games
 
-State: 01.01.2027, PS5 firmware 14.42, repository version 0.10.1. Re-Region gameplay tests remain those recorded for 0.10.0; no new game port was performed for 0.10.1.
+State: 01.01.2027, PS5 firmware 14.42, local 0.11.0 test build.
 
 The following games were successfully ported on the console with SaveGuard's native Re-Region flow and confirmed by the user in game. These are the only pairs currently documented as successful in-game tests.
 
 | Game | Source save | Target game | Save slots | Result |
 | --- | --- | --- | ---: | --- |
+| **Ghost of Tsushima** | US `PPSA02225` | Asia `PPSA03210` | 12 primary slots | **Confirmed in game:** Continue loaded into gameplay. No target save overwritten. Explicit GUI feedback synced to production at revision 2. |
 | **Stray** | EU `PPSA02101` | US `PPSA02100` | 2 primary slots | **Confirmed in game:** the ported save loaded and the user closed the game normally. |
 | **Need for Speed Unbound** | EU `PPSA01717` | US `PPSA01716` | 5 primary slots | **Confirmed in game:** the EU progress loaded in the US game. Existing US save was replaced with explicit overwrite and a snapshot; 2 `sdimg_sce_bu_*` mirrors were skipped. |
 | **Grand Theft Auto VI** | `PPSA01547` | `PPSA38500` | 4 primary slots | **Confirmed in game:** the ported progress loaded in the target game. The database labels both releases EU; they have different Title IDs. Existing target save was replaced with explicit overwrite and a snapshot. |
@@ -20,7 +21,7 @@ The following games were successfully ported on the console with SaveGuard's nat
 
 ## Reporting the in-game result
 
-After a port, SaveGuard remembers the open question in `saveguard-last-port.json`. If the app is closed to test the game, the result screen with the confirmation choices opens again on the next SaveGuard start. "Confirmed in game" and "Did not work" are written as explicit user reports to the local compatibility database (`compat.sqlite`); "Not tested in game" closes the question without adding a compatibility entry. The neutral option is focused by default, and a failed database write leaves the question pending.
+After a successful port, SaveGuard saves the pending question in `saveguard-last-port.json`. Confirm the exit dialog, start the target game manually and load the save. On the next SaveGuard start, an increased launch count for that Title ID enables "Confirmed in game" and "Did not work". Both write explicit user reports to `compat.sqlite`. "Not tested in game" closes the question without adding a compatibility entry. The neutral option is focused by default, and a failed database write leaves the question pending.
 
 Closing a question with Circle leaves it for a later start and advances to the next unanswered port. Older questions survive another port. Each answer applies to the displayed transfer only. Rollback remains limited to the last transfer with its original snapshot. A missing snapshot does not prevent answering.
 

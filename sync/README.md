@@ -6,6 +6,17 @@ results are merged into the console-local `compat.sqlite`.
 
 ## Behaviour
 
+- Starting with 0.11.0, a successful transfer saves a pending question and the
+  target's launch count. Even a background transfer brings the exit dialog to
+  the front. Confirm to close the GUI, start the target game manually, load the
+  save and reopen SaveGuard. Only a higher launch count for the exact target
+  enables positive and negative answers. This is a process observation across
+  profiles, not proof of loading. Short launches between watcher polls may be
+  missed. Close the question to defer it or choose "Not tested" to dismiss it.
+  Pending questions from earlier versions lack this counter and remain answerable.
+- With a partial server rejection the client applies acknowledged reports and
+  community changes. Rejected reports remain pending. A full batch continues
+  only if the agent cleared at least one report and there are more to send.
 - Only explicit `confirmed` and `incompatible` reports marked `user_confirmed` are uploaded.
   “Not tested in game” never creates a row and never uploads anything.
 - The upload contains only the two Title IDs, source/target platforms (PS5), tested game
