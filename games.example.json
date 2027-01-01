@@ -1,0 +1,123 @@
+{
+  "games": [
+    {
+      "title_id": "PPSA91001",
+      "name": "Nebula Racer",
+      "platform": "PS5",
+      "origin": "pkg",
+      "installed": true,
+      "image_backed": false,
+      "system": false,
+      "save_title_id": "PPSA91001",
+      "excluded": false,
+      "running": false,
+      "icon_url": "/v1/icons/PPSA91001",
+      "icon_available": true,
+      "has_save": true,
+      "user_count": 1,
+      "save_size_bytes": 50331648,
+      "users": [
+        {
+          "user_id": "user_00000001",
+          "ps5_user_id": 1,
+          "save_path": "/user/home/00000001/savedata_prospero/PPSA91001",
+          "save_size_bytes": 50331648,
+          "save_mtime": 1798363714,
+          "platform": "PS5",
+          "last_backup_id": "backup_000014",
+          "last_backup_at": "2026-12-29T07:30:51Z",
+          "last_backup_integrity": "verified",
+          "backup_count": 3
+        }
+      ],
+      "last_backup_at": "2026-12-29T07:30:51Z",
+      "last_backup_id": "backup_000014",
+      "backup_count": 3,
+      "total_play_seconds": 7200
+    },
+    {
+      "title_id": "PPSA91004",
+      "name": "Harbor Lights",
+      "platform": "PS5",
+      "origin": "pkg",
+      "installed": true,
+      "image_backed": false,
+      "system": false,
+      "save_title_id": "PPSA91003",
+      "excluded": false,
+      "running": false,
+      "icon_url": "/v1/icons/PPSA91004",
+      "icon_available": true,
+      "has_save": true,
+      "user_count": 1,
+      "save_size_bytes": 100663296,
+      "users": [
+        {
+          "user_id": "user_00000001",
+          "ps5_user_id": 1,
+          "save_path": "/user/home/00000001/savedata_prospero/PPSA91003",
+          "save_size_bytes": 100663296,
+          "save_mtime": 1798536514,
+          "platform": "PS5",
+          "last_backup_id": "backup_000016",
+          "last_backup_at": "2026-12-30T04:30:51Z",
+          "last_backup_integrity": "verified",
+          "backup_count": 3
+        }
+      ],
+      "last_backup_at": "2026-12-30T04:30:51Z",
+      "last_backup_id": "backup_000016",
+      "backup_count": 3,
+      "total_play_seconds": 9300
+    },
+    {
+      "title_id": "CUSA91007",
+      "name": "Neon Rally",
+      "platform": "PS4",
+      "origin": "pkg",
+      "installed": true,
+      "image_backed": false,
+      "system": false,
+      "save_title_id": "CUSA91007",
+      "excluded": false,
+      "running": false,
+      "icon_url": "/v1/icons/CUSA91007",
+      "icon_available": true,
+      "has_save": true,
+      "user_count": 1,
+      "save_size_bytes": 7340032,
+      "users": [
+        {
+          "user_id": "user_00000001",
+          "ps5_user_id": 1,
+          "save_path": "/user/home/00000001/savedata/CUSA91007",
+          "save_size_bytes": 7340032,
+          "save_mtime": 1797413314,
+          "platform": "PS4",
+          "last_backup_id": "backup_000010",
+          "last_backup_at": "2026-12-24T09:30:51Z",
+          "last_backup_integrity": "verified",
+          "backup_count": 1
+        }
+      ],
+      "last_backup_at": "2026-12-24T09:30:51Z",
+      "last_backup_id": "backup_000010",
+      "backup_count": 1,
+      "total_play_seconds": 880
+    }
+  ],
+  "current_title_id": null,
+  "users": [
+    {
+      "user_id": "user_00000001",
+      "ps5_user_id": 1,
+      "game_count": 8
+    },
+    {
+      "user_id": "user_00000002",
+      "ps5_user_id": 2,
+      "game_count": 3
+    }
+  ],
+  "updated_at": "2026-12-30T09:30:51Z"
+}

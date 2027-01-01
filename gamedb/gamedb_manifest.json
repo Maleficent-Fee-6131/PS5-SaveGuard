@@ -1,0 +1,44 @@
+{
+ "compat_schema": "schema_compat.sql",
+ "counts": {
+  "covers": 55,
+  "editions": 11,
+  "game_aliases": 97,
+  "game_titles": 91700,
+  "games": 19373,
+  "releases": 72327,
+  "source_entries": 72327
+ },
+ "database": {
+  "file": "saveguard_gamedb.sqlite",
+  "sha256": "70dd5cc7674b144de49b674cd048f96312829108b6abd87911a56178424a07df",
+  "size": 35532800
+ },
+ "db_version": "2026.12.31.1",
+ "generated_at": "2026-12-31T00:00:00Z",
+ "generator": "tools/gamedb/build_gamedb.py",
+ "platforms": {
+  "OTHER": 17,
+  "PS4": 48710,
+  "PS5": 23600
+ },
+ "regions": {
+  "AS": 7030,
+  "EU": 21851,
+  "INT": 11,
+  "JP": 10301,
+  "KR": 45,
+  "UNK": 9821,
+  "US": 23268
+ },
+ "schema_version": 1,
+ "source": {
+  "data_url": "https://raw.githubusercontent.com/andshrew/PlayStation-Titles/main/Json/All_Titles.json",
+  "entries": 72327,
+  "license": "MIT",
+  "license_url": "https://github.com/andshrew/PlayStation-Titles/blob/main/LICENSE",
+  "name": "andshrew/PlayStation-Titles",
+  "sha256": "8c6a7cd96f9dd2df49819b2cf9af0e62dd3af057f22415f307fd00641d5f2955",
+  "url": "https://github.com/andshrew/PlayStation-Titles"
+ }
+}

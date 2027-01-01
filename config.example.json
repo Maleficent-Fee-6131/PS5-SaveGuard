@@ -1,0 +1,22 @@
+{
+  "config_version": 1,
+  "enabled": true,
+  "language": "en",
+  "minimum_playtime_minutes": 10,
+  "backup_destination": "m2",
+  "fallback_destination": "usb",
+  "fallback_enabled": false,
+  "backup_on_game_exit": true,
+  "backup_on_game_switch": true,
+  "backup_on_crash": false,
+  "only_changed_saves": true,
+  "max_versions": 5,
+  "keep_weekly_backup": true,
+  "keep_monthly_backup": true,
+  "compression": true,
+  "verify_integrity": true,
+  "notifications": "all",
+  "excluded_games": [],
+  "logging": true,
+  "update_url": "https://api.github.com/repos/Maleficent-Fee-6131/PS5-SaveGuard/releases/latest"
+}

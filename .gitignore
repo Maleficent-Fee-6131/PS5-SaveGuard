@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local backups / historical images / live test repository (not part of the source tree)
+backup_v0.1.1_fixed/
+backup_v0.3.0_original/
+gui-fixes-v0.3.0/
+gui-fixes-v0.1.1/
+live-test-data/
+
+# Build intermediates and generated GUI release images (published as GitHub release assets)
+payload/dist/obj-helpers/
+gui-fixes-v0.5.0/*.exfat
+
+# Release artifacts / archives (published as GitHub release assets)
+*.zip
+PS5_SaveGuard_GUI_fixed_v0.1.1_for_*.zip

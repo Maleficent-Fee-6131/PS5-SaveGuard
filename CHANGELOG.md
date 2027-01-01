@@ -1,0 +1,154 @@
+# Version history
+
+## 0.9.1 - 2027-01-01
+
+**The overview now shows whether automatic backup is really active – and on which drive.**
+
+### Changed
+
+- Replaced the misleading overview line "Handlungsbedarf: Aktiv" with **"Automatische Sicherung"** and an explicit state, so the card no longer looks like user action is required while everything is healthy.
+- When automatic backup is genuinely active, the line reads **"Aktiv (M.2)"** or **"Aktiv (USB)"** for the destination backups are actually using, including an active fallback target.
+- If the selected destination is missing (Automation enabled, no fallback available), the line now shows in red **"Inaktiv (USB nicht vorhanden)"** or **"Inaktiv (M.2 nicht vorhanden)"**.
+- No drive suffix is shown while automatic backup is paused, disabled, missing triggers, or configured for local/internal storage only. Those states keep their distinct messages.
+- Added translations for both new status templates in all supported GUI languages.
+
+### Verification
+
+- Offline GUI tests cover active M.2, active USB, active fallback, missing USB, missing M.2, paused, disabled, no trigger and local-only states on both display bundles.
+- Existing backup data, configuration and compatibility records are unaffected by this release.
+
+## 0.9.0 - 2027-01-01
+
+**Re-Region (Beta) with persistent in-game feedback, safer restarts after image changes, and a leaner release pipeline.**
+
+### Highlights
+
+- **Re-Region is Beta:** the GUI, About panel, documentation and API now consistently label native Re-Region as Beta. About SaveGuard includes a focusable Re-Region note reminding users that in-game success is never assumed.
+- **Post-port feedback survives app restarts:** after a port, `saveguard-last-port.json` stores the open test question. Close SaveGuard to try the ported save in the target game; on the next start SaveGuard shows the result and asks whether the save worked.
+- **Three explicit answers:**
+  - **Confirmed in game** records a confirmed user report in the local compatibility database.
+  - **Did not work** records an incompatible report.
+  - **Not tested in game** closes this question without writing any compatibility claim. It is the focused default.
+- **No silent data loss:** if a local save fails, SaveGuard shows the problem instead of reporting success. **Retry** writes locally again without resending a compatibility report that may already have reached the agent.
+- **Multiple open questions are kept:** completing another port no longer replaces an earlier unanswered question. Each question can be postponed or resolved independently; a transfer without a snapshot can still be answered. Rollback remains bound to the last port and its original snapshot.
+
+### Added and improved
+
+- Bundled offline game database documented in the README: 19,373 games and 72,327 regional releases. User compatibility results live separately in `compat.sqlite`, which is never overwritten by catalogue updates.
+- Documented the games tested in-game so far in [docs/reregion-tested-games.md](docs/reregion-tested-games.md): Stray (EU `PPSA02101` → US `PPSA02100`), Need for Speed Unbound (EU `PPSA01717` → US `PPSA01716`) and Grand Theft Auto VI (`PPSA01547` → `PPSA38500`). DIRT5 remains marked incompatible/blocked; Sackboy is only technically tested, not confirmed in-game.
+- Blocked Re-Region pairs now show readable, translated reasons instead of internal codes such as `not_a_native_reregion_candidate` or `compatibility_incompatible`.
+- Successful feedback now replaces the open question with a clear saved status, so a confirmed port is no longer shown alongside “Confirmed in game: No”.
+
+### Fixed
+
+- **Startup after manual image replacement or rollback:** the updater now requests a forced ShadowMount+ scan. The relaunch helper retries transient launch error `0x80940033` up to twice. In hardware testing, a forced scan and registration check before launching allowed every first start to succeed; this is not a guarantee for unrelated launch failures.
+- **Release packaging:** `tools/prepare_release.py` includes only the installer, EXFAT image, source ZIP and `SHA256SUMS.txt`. It refuses an output directory containing extra files, so the full development snapshot is no longer produced by default.
+- **Update and install documentation:** the README points to **Settings → Updates** (not About), and installer links and embedded-version text are accurate.
+- **Query polling:** a successful feedback submission invalidates cached Re-Region checks, so the compatibility display refreshes immediately.
+- **Translations:** all new interface strings, including failure messages and the explicit test question, are translated in all ten supported GUI languages.
+
+### Compatibility notes
+
+- API migration: `experimental` in `get_gamedb_info.reregion` and supported `check_reregion.native_transfer` responses is now `beta`; `get_native_info` uses `beta_available` instead of `experimental_available`. The `stage` value is now `product_beta_overwrite_snapshot`. Clients reading the old fields must migrate; see [API.md](API.md).
+- The separate experimental crash-backup setting is unchanged.
+- Compatibility reports stay on the console and are not uploaded automatically. The local database grows only through explicit user reports after testing.
+- A trapped error in the local feedback file now prevents transfers and rollback from overwriting that file. Missing optional fields no longer block answering a question.
+- The previous 0.8.1 tag was a local, unreleased preview. **0.9.0 is the public release that replaces it**; no 0.8.1 release asset is published.
+
+### Testing and assets
+
+- Automated GUI checks: 44 groups plus 37 probes and 48 special cases per 1080p and 4K bundle; negative controls pass.
+- Python suite: 122 tests, 121 passed, 1 skipped. `tools/verify_examples.py` passes.
+- Real PS5 (firmware 14.42): final GUI image verified with the existing agent; durable feedback flow, restart, neutral dismissal, blocked report and metadata reasons verified with isolated test data or hardware controls as documented in [V0.9.0_REPORT.md](V0.9.0_REPORT.md). Actual confirmation/failure writes, local disk faults and the complete automatic updater chain were verified offline, not on the console.
+- Release assets: `saveguard_installer.elf`, `PS5-SaveGuard.exfat`, `PS5-SaveGuard-0.9.0-source.zip`, `SHA256SUMS.txt`.
+
+## 0.8.0 - 2027-01-01
+
+**Agent 0.8.0 + GUI 0.8.0 + Installer 0.8.0 - automatic save backups without a PC, Beta native Re-Region, game database and safer save management.**
+
+### Highlights
+
+- **Automatic save backups** run on the console without a PC. SaveGuard watches game sessions, detects changed saves and backs them up to M.2, USB or internal storage according to your schedule and retention settings.
+- **Native Re-Region (Beta)** adds a Re-Region tab for installed games with saves under a different Title ID. Supported PS5 save pairs can be ported directly on the console, with progress display, explicit overwrite confirmation, safety snapshots and rollback. Compatibility is never confirmed automatically.
+
+### New features
+
+- **Game database:** offline catalog with 19,373 games and regional releases, covers with seed icons and fallback placeholders, a Settings database panel, and compatibility tracking.
+- **Save porting:** Re-Region tab with regional matching, detail view, multi-slot native port, progress stages, last-port rollback and a confirmation flow for in-game testing.
+- **Save deletion:** delete saves for one profile or all profiles from the Game detail screen, with confirmation, a persistent snapshot and backend rollback support.
+- **Save management GUI:** search and filters for games and backups, paged restore/delete/update previews, external backup search, protected/problem filters, clear storage and automation status cards, and a redesigned Settings screen with inline save confirmation and retry.
+- **Localisation:** all new interface text is available in the ten supported languages.
+
+### Fixes and reliability
+
+- Restore and delete previews are pinned to a snapshot of the displayed backup list; changed lists, protected backups and unverified/missing files are handled safely.
+- Batch restore, backup and delete operations report per-item results and stop safely on timeout or serious errors. Cancelling during an active item no longer starts the next one.
+- Improved focus restoration after dialogs, filters, profile menus and asynchronous actions, plus safe focus handling for destructive actions and paged previews.
+- Fixed offline handling: reconnect actions instead of stale loaders, correct focus on empty game lists, and settings that remain usable after a connection timeout.
+- Fixed the About panel so its content can be reached with a controller.
+- Fixed date formatting on the PS5 JavaScript runtime, cover fallbacks, backup-list consistency and stale status messages.
+- The updater preserves existing `install.json` fields such as agent checksum and size. Installers embed and verify the matching GUI and agent.
+- SaveGuard itself can be excluded from automatic backups with `PPSA99187` in `excluded_games`; this is a local setting and must be restored after a configuration reset.
+
+### Testing and limits
+
+- Automated coverage: 42 GUI groups, 37 additional probes and 48 special cases per display bundle, plus 122 Python tests (121 passed, 1 skipped).
+- Real PS5 tests (FW 14.42, Remote Play 1080p) covered all tabs, live update, full backup/restore/delete runs with prior safety copies, save deletion and recovery, native porting and rollback, offline/reconnect behavior and controller navigation.
+- Physical 4K output, isolated HDMI frame-rate measurement and provoked power-loss/storage-removal cases remain open. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) and the test reports linked from [README.md](README.md).
+
+### Release assets
+
+- `saveguard_installer.elf` - self-contained installer with embedded GUI and agent.
+- `PS5-SaveGuard.exfat` - app image for the in-app updater and manual installation.
+- `PS5-SaveGuard-0.8.0-source.zip` - sources, build scripts and documentation.
+- `SHA256SUMS.txt` - checksums for all release assets.
+
+## 0.7.0 - 2026-12-31
+
+**Agent 0.7.0 + GUI 0.7.0 + Installer 0.7.0 - L1/R1 tab-bar hints and installer upgrade detection.**
+
+### GUI 0.7.0 (`gui-fixes-v0.7.0/PS5_SaveGuard_GUI_v0.7.0_Motion.exfat`)
+- Top tab bar now shows **L1** left of Übersicht and **R1** right of Protokoll, in the same key-cap style as L2/R2 on the Games tab. The dark blue tab bar is narrowed so the keys flank it cleanly.
+- `APP_VERSION = 0.7.0`; 67,108,864 bytes, CRC32 `bc5af217`, SHA-256 `c4b9b8fcaafcdd83c5b6ead6ca8090b5d7edc7989a75dfcf56e0f5c5c639bbad`.
+
+### Agent 0.7.0
+- Version **0.7.0** (1,212,408 bytes, SHA-256 `416def8c96fe3198ff564a18c0e64aa335e83c09a855a9005a834616ab46c9fd`); RPC methods and backup format unchanged.
+
+### Installer 0.7.0 (`saveguard_installer.elf`)
+- 12,993,776 bytes, SHA-256 `63b235c07011a016a9e6ec8c9afdc952de4c4fd97c6fb845650c8f8582f1ac40`; embeds the 0.7.0 GUI image and agent.
+- **Upgrade detection:** when the installer's embedded version is newer than `install.json` (e.g. installed 0.6.0, installer 0.7.0), it replaces the app image and agent file with the embedded versions; matching 0.7.0 files are still skipped. The app is never started. An old running agent process keeps running until the next agent start (reboot/autoload), at which point the new file is used.
+
+### Tests
+- 102 Python tests OK (1 skipped), `tools/verify_examples.py` OK, `node --check` both bundles OK, `prepare_release.py --verify` OK.
+- Live (PS5 FW 14.42): fresh install with installer 0.7.0, skip, upgrade from 0.6.1 files, damaged-image repair, no automatic app start, agent 0.7.0 health, 71 backups verified and config preserved, first start checks GitHub latest v0.7.0 with no false offer, update offer from installed 0.6.1 to GitHub release v0.7.0. Details: `LIVE_TEST_REPORT.md` part 9, `V0.7.0_REPORT.md`.
+
+## 0.6.0 - 2026-12-30
+
+**Agent 0.6.0 + GUI 0.6.0 "Motion" (fixed6) + Installer 0.6.0 - automated initial installation with check, skip with valid installation, clean only temporary files and receive user data.**
+
+### Installer `saveguard_installer.elf` (new, phase 3)
+- New PS5 payload `installer/dist/saveguard_installer.elf` (release asset `saveguard_installer.elf`, 12,993,736 bytes, SHA-256 `7f9a033d5eea82fa63cb2d74d9a53fa6cf4467dfa172f8b3b295014d9472e822`), built with `installer/build_installer.py` (LLVM/SDK; zlib only, no libcurl/OpenSSL, no network code). Self-contained: GUI image and agent are embedded zlib-compressed. Entry point of the first installation: manually via Payload Manager/ELF loader or in its autoload list. Details: `INSTALLER.md`.
+- **Test at start:** exFAT image `/data/homebrew/PS5-SaveGuard.exfat` (boot sector, file size == VolumeLength x BytesPerSector, root directory with `eboot.bin` + `sce_sys`, SHA-256 against `/data/PS5SaveGuard/install.json` or the embedded checksum) and agent ELF `/data/PS5SaveGuard/agent/saveguard_agent.elf` (ELF magic + SHA-256 vs. `agent/saveguard_agent.sha256` or embedded checksum).
+- **Valid installation -> installer completely skipped:** no write access to image/agent, no `scan`; only ensure the agent (start it with the ELF loader `127.0.0.1:9021` if necessary and wait for `/health`). **The app is never started automatically** - not even from the autoload list; it is opened from the home screen.
+- **Missing/damaged/incomplete -> one-time installation:** unpacks the embedded GUI image and agent, verifies SHA-256 and size, writes atomically (`fsync`, rename), records `install.json` + `agent/saveguard_agent.sha256`, removes only its own temporary files. Start only the agent (the app is not started). If the image was written: ShadowMount+ `scan` (register the title) and `/data/PS5SaveGuard/update/offer_update.flag` (update offer on the first app start). Error -> log entry, no half installation, existing files unchanged; next start tries again.
+- **System notification:** when installation or repair starts, the installer shows a short PS5 notification: "PS5 SaveGuard is being installed. Please wait while ShadowMount+ makes the app available. This can take up to a minute."
+- **User settings/backups untouched:** `config.json`, `backups/`, `agent_token.txt`, update state remain; created/updated only `/data/homebrew/PS5-SaveGuard.exfat`, `/data/PS5SaveGuard/agent/*`, `install.json`, `installer.log`.
+- **Unique/robust:** loopback lock port 34198 against double start; the installer ends after success (no continuous run); in regular operation only the agent and the user-opened app run.
+- **Live test fix:** the root directory check sought stream extension entries with type `0x40` instead of `0xC0` and classified valid images as incomplete; fixed and confirmed live with skip and damage test.
+- **Build history:** earlier 0.6.0 development builds also contained an online bootstrap (`saveguard_bootstrap.elf`) and a separate self-contained installer (`saveguard_offline_installer.elf`). The online bootstrap was removed and the self-contained installer was renamed to `saveguard_installer.elf` for the final release.
+
+### GUI 0.6.0 "Motion" - fixed6 (`gui-fixes-v0.6.0/PS5_SaveGuard_GUI_v0.6.0_Motion.exfat`)
+- **Update offer on the first start after installation:** If `/data/PS5SaveGuard/update/offer_update.flag` exists (written by the installer after writing a fresh image), the app checks the update source immediately on startup; if a newer version is found it opens the dialog "Update to vX.Y.Z installieren?" (Cancel / Install now) automatically and removes the flag file. Without a newer version the flag is removed; if the check fails offline the flag stays for the next start. Later starts do not open the dialog automatically.
+- Includes the automatic updater from GitHub releases, "About SaveGuard" at the top of Settings and backup navigation; `APP_VERSION = 0.6.0` (SHA-256 `ebc6375f5d0015339fa7cc29105d716d560ceb95824e413563d4035d49437bac`, CRC32 `5ccddac8`).
+- **Updater integration with the installer:** When taking over an update, the updater writes `update/applied.txt` (SHA-256 + size of the new image); the version successfully launched after the update writes `/data/PS5SaveGuard/install.json` (`version`, `exfat_sha256`, `exfat_size`, plus `agent_*` fields from the existing manifest) and removes `applied.txt` (rollback discards `applied.txt`), which keeps the installation check consistent after in-app updates.
+
+### Agent 0.6.0
+- Version **0.6.0** (SHA-256 `9076974c0572f02f12cb35050abe2bf0498894b544b7d92129b7d3ef549ae2db`); default `update_url` = GitHub latest API; RPC methods (18) and backup format unchanged.
+
+### Tests
+- Python tests OK (1 skipped; installer embedded-hash and network-code checks, release assets, host test for the JSON/hash helpers), `tools/verify_examples.py` OK, `node --check` both bundles OK, `prepare_release.py --verify` OK.
+- Live (PS5 FW 14.42): first installation with the self-contained installer without internet (embedded image + agent, SHA-256/size, manifest, agent start, ShadowMount+ `scan`, **no app start**; 112 backups and settings preserved); skip with valid installation; damaged image detected and repaired; no automatic app start on skip and fresh installation; update offer on the first app start with a local 0.7.0 test manifest (dialog appears automatically, second start without dialog). Details: `LIVE_TEST_REPORT.md` part 8.
+
+## Earlier development
+
+- Versions 0.1.0 to 0.5.0 were internal development builds (on-console agent, automatic backups, GUI with auto-updater). They were not published as public releases; **0.6.0 is the first public release**.

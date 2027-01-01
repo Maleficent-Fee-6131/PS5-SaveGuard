@@ -1,0 +1,54 @@
+{
+  "service": {
+    "name": "PS5 SaveGuard",
+    "backend_version": "0.2.1",
+    "api_version": "1.0",
+    "mode": "mock",
+    "state": "running",
+    "paused": false,
+    "started_at": "2026-12-30T09:30:51Z",
+    "uptime_seconds": 3600,
+    "data_dir": "C:\\Users\\Beispiel\\AppData\\Local\\PS5SaveGuard"
+  },
+  "config": {
+    "revision": 1,
+    "path": "C:\\Users\\Beispiel\\AppData\\Local\\PS5SaveGuard\\config.json",
+    "warnings_count": 0
+  },
+  "console": {
+    "connected": true,
+    "adapter": "mock",
+    "adapter_version": "mock-1.0",
+    "engine_version": "mock",
+    "address": "mock://localhost",
+    "console_name": "Mock-PS5",
+    "firmware": "14.42 (simulated)",
+    "error": null
+  },
+  "automation": {
+    "enabled": true,
+    "paused": false,
+    "minimum_playtime_minutes": 10,
+    "backup_destination": "m2",
+    "fallback_destination": "usb",
+    "fallback_enabled": false,
+    "current_session": null,
+    "poll_failures": 0,
+    "last_poll_error": null
+  },
+  "active_operation": null,
+  "last_operation": null,
+  "backups": {
+    "counts": {
+      "total": 17,
+      "verified": 16,
+      "unverified": 0,
+      "corrupt": 1,
+      "missing": 0,
+      "protected": 1
+    },
+    "total_bytes": 7654,
+    "last_backup_at": "2026-12-30T07:30:51Z",
+    "titles_with_backups": 8
+  }
+}

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ps5-saveguard"
+version = "0.2.1"
+description = "PS5 SaveGuard backend: automatic PS5/PS4 save backup service, engine and mock (offline, stdlib only)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "PS5 SaveGuard" }]
+dependencies = []
+
+[project.scripts]
+saveguard = "saveguard.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["saveguard*"]
