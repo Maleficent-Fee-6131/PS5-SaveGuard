@@ -1,6 +1,13 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.10.2**.
+State: **01.01.2027**, repository/package version **0.10.3**.
+
+## 0.10.3 release status (01.01.2027)
+
+- **Verified locally:** 141 Python tests (140 passed, 1 skipped optional PS5Upload test), GUI A/C 46 audit tests + 37 probes + 48 special cases + 30 additional checks, updater host regression (toast, old agent stop, installer execution, new agent wait, relaunch) and installer host parser tests.
+- **Artifacts:** GUI `abd59ef2…` (CRC32 `11614da3`, slack A 631 / C 597 bytes), agent `59e489f8…`, installer `81e38ced…`, updater `566fd09c…`.
+- **Fixes in 0.10.3:** legacy 0.9.x agents without a PID in `/health` are identified through a guarded PS5 process lookup (only when exactly one other `payload.elf` exists); failed automatic completion is recorded in `update/auto_repair.txt` and does not relaunch in a loop. The 0.10.2 complete-update flow, toast and same-version installer guard are included.
+- **PS5 test:** an actual 0.10.2 test exposed the missing legacy PID and the automatic retry loop. The final 0.10.3 direct auto-update from v0.9.1 is tested after publication; see [V0.10.3_TEST.md](V0.10.3_TEST.md).
 
 ## 0.10.2 release status (01.01.2027)
 

@@ -1906,6 +1906,10 @@ if (!bv || bv === APP_VERSION || normVer(upd.latest) !== APP_VERSION) return;
 if (updBusy.current || confirm || port || busy || batch || mutation.current || planBusy || settingsMenu || settingsPanel || customEdit || configBusy || data.status?.active_operation) return;
 const key = APP_VERSION + "/" + bv;
 if (autoCompleteRef.current === key) return;
+const guardPath = UPD_DIR + "/auto_repair.txt";
+let attempted = ""; try { attempted = String(FileSystem.readFile(guardPath)).trim(); } catch (e) {}
+if (attempted === key) return;
+try { FileSystem.writeFile(guardPath, key + "\n", { sync: true }); } catch (e) {}
 autoCompleteRef.current = key;
 runUpdate();
 }, [online, upd.status, upd.latest, upd.installer_url, data.status?.service?.backend_version, confirm, port, busy, batch, planBusy, settingsMenu, settingsPanel, customEdit, configBusy, data.status?.active_operation]);

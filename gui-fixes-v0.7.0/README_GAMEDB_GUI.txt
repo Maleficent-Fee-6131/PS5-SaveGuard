@@ -145,3 +145,8 @@ Third GUI audit round (SaveGuard-Audit-ef2b958c.zip, 30 work points / 48 special
 0.10.2 release (01.01.2027):
 - In-app updates now download the release installer instead of only the GUI image. The updater shows a system toast while SaveGuard is still closing, stops the old agent, runs the installer, waits for the matching agent version and relaunches the app. Older mismatched GUI/agent installations complete automatically through the installer.
 - Release artifacts (final): GUI image SHA-256 134e55cb2968226977874b17ccef9962f42830389f9560439ec7a056ef75b2ea, CRC32 7caec1b9, slack A 774 / C 740 bytes; installer 2f2b4bf3c7376dd1f74347274ddd4580d5069465c456592c7f798474d1d4d8a7 (15,074,720 B); agent 414972f24f10b4a91ace1fb89b24fbcdffad7fb4f8a4d719d96580cf81a54393 (5,140,680 B).
+
+
+0.10.3 release (01.01.2027):
+- The update toast is "Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished."; after a successful installer run the updater waits 20 seconds before reopening the app. Legacy 0.9.x agent without pid in /health: updater finds the unique remaining payload.elf process and stops it before running the installer. Ambiguous process lists abort instead of guessing. Failed automatic completion is persistently recorded per GUI/agent pair and cannot create a relaunch loop; manual retry remains available.
+- Release artifacts (final): GUI image SHA-256 ae8981226f2439b93acd90164629139e455e431bfb4f2d620958977f6d3e2cc7, CRC32 11614da3, slack A 631 / C 597 bytes; installer cea714a1db4302f07b8f9bca6eef05d2fed24849f7c65bf1e92a0e42748da6c9 (15,074,720 B); agent 59e489f8730ef74f78c9e1e968748e3f625d351872098907b0bb71b9dc143396 (5,140,680 B).

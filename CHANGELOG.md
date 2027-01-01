@@ -1,5 +1,12 @@
 # Version history
 
+## 0.10.3 - 2027-01-01
+
+### Legacy agent update fix
+- Automatic completion also handles agents older than 0.10.0 whose `/health` response has no PID. The updater identifies the single remaining `payload.elf` process after excluding itself and refuses to guess if the target is ambiguous.
+- A failed automatic completion no longer causes a relaunch loop. The app records the attempt for that GUI/agent pair and stops retrying automatically; the error remains visible and a manual update remains possible.
+- The update toast now says **“Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished.”** After the installer finishes, SaveGuard waits 20 seconds before reopening the app to avoid early-launch errors.
+
 ## 0.10.2 - 2027-01-01
 
 ### Complete in-app updates

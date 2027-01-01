@@ -40,6 +40,10 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#ifndef UPDATER_HOST_TEST
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#endif
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -57,7 +61,7 @@
 #define POLL_MS 500
 #define SETTLE_MS 1000
 #define REPLY_MAX (1024 * 1024)
-#define UPDATE_TOAST "SaveGuard Update in progress. This can take up to a minute. Please wait."
+#define UPDATE_TOAST "Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished."
 
 #ifndef UPDATER_HOST_TEST
 // Same PS5 system notification layout as the SaveGuard agent and installer.
@@ -459,6 +463,37 @@ static int request_agent_restart(void) {
   return sscanf(buffer, "HTTP/%*s %d", &code) == 1 && code == 200 && strstr(buffer, "\"restarting\":true");
 }
 
+// PS5 agents before 0.10.0 omit pid from /health. They were loaded by elfldr with
+// the generic process name "payload.elf". Only use this fallback when exactly one
+// other payload.elf exists besides this updater; otherwise refuse to guess.
+static int find_legacy_agent_pid(void) {
+#ifdef UPDATER_HOST_TEST
+  const char* configured = getenv("UPDATER_LEGACY_PID");
+  long pid = configured && *configured ? strtol(configured, NULL, 10) : -1;
+  return pid > 1 && pid <= 0x7fffffffL ? (int)pid : -1;
+#else
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
+  size_t length = 0;
+  if (sysctl(mib, 4, NULL, &length, NULL, 0) != 0 || length < sizeof(struct kinfo_proc)) return -1;
+  size_t capacity = length + length / 4 + 1024;
+  unsigned char* rows = malloc(capacity);
+  if (!rows) return -1;
+  if (sysctl(mib, 4, rows, &length, NULL, 0) != 0) { free(rows); return -1; }
+  int self = (int)getpid(), found = -1, matches = 0;
+  size_t stride = sizeof(struct kinfo_proc);
+  for (size_t at = 0; at + stride <= length; at += stride) {
+    int pid = 0;
+    memcpy(&pid, rows + at + 72, sizeof pid);
+    const char* name = (const char*)(rows + at + 447);
+    if (pid <= 1 || pid == self || strncmp(name, "payload.elf", 16) != 0) continue;
+    found = pid;
+    matches++;
+  }
+  free(rows);
+  return matches == 1 ? found : -1;
+#endif
+}
+
 // Ensures no old agent owns the service port before the installer starts the new one.
 static const char* stop_old_agent(void) {
   char version[64];
@@ -471,9 +506,13 @@ static const char* stop_old_agent(void) {
       sleep_ms(POLL_MS);
     }
   }
-  // Agents before 0.10.0 have no restart endpoint. They are local payloads of this app;
-  // stop that exact PID so the installer can start the matching agent.
-  if (pid <= 0) return "the running agent does not support restart and its pid is unknown";
+  // Agents before 0.10.0 have no restart endpoint and no pid in /health.
+  if (pid <= 0) {
+    pid = find_legacy_agent_pid();
+    if (pid <= 0)
+      return "the running legacy agent could not be uniquely identified; close SaveGuard and restart the console to finish";
+    note("legacy agent has no pid in /health; found unique payload pid %d", pid);
+  }
   note("agent has no restart endpoint; stopping pid %d", pid);
   if (kill(pid, SIGTERM) != 0) return "the running old agent could not be stopped";
   for (int waited = 0; waited < 5000; waited += POLL_MS) {
@@ -682,6 +721,8 @@ static int update(void) {
       return 1;
     }
     result("applied", apply.version, "");
+    note("update finished; waiting 20 seconds before reopening the app");
+    sleep_ms(20000);
     relaunch_if(&apply);
     return 0;
   }

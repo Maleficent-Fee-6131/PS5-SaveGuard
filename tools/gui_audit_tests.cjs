@@ -1365,7 +1365,18 @@ test('auto-update completes mismatched agent through installer and stages a full
   const apply = y.env.files.get('/data/PS5SaveGuard/update/apply.txt') || '';
   assert(apply.startsWith('UPD2\n') && apply.includes('installer=/data/PS5SaveGuard/update/saveguard_installer.elf\ninstaller_size=1234') && apply.includes('relaunch=1'), apply);
   assert(y.env.files.get('/data/PS5SaveGuard/update/saveguard_installer.elf') === body, 'installer staged');
+  assert(y.env.files.get('/data/PS5SaveGuard/update/auto_repair.txt') === APP_VERSION + '/0.9.1\n', 'automatic attempt recorded');
   assert(!y.env.files.has('/data/PS5SaveGuard/update/pending.txt'), 'installer owns manifest update');
+  let secondArm = '';
+  const st2 = baseWorldData().status; st2.service.backend_version = '0.9.1';
+  const z = await makeWorld({ status: st2, files: { '/data/PS5SaveGuard/update/auto_repair.txt': APP_VERSION + '/0.9.1\n' }, setup: (env) => {
+    const net = env.sandbox.__ps5ReactNative.network; let next = 1; const snaps = new Map();
+    net.request = () => { const id = next++; const txt = JSON.stringify(release); snaps.set(id, { id, state: 'completed', status: 200, body: txt, total: txt.length, received: txt.length, written: txt.length, bytesPerSecond: 1, connections: 1, retries: 0, bufferedBytes: 0 }); return id; };
+    net.poll = () => [...snaps.values()]; net.cancel = () => {};
+    env.sandbox.__ps5ReactNative.update = { arm: (dir) => { secondArm = dir; return true; } };
+  } });
+  for (let i = 0; i < 10; i++) { z.env.tick(); await z.app.flush(30); }
+  assert(!secondArm, 'failed automatic repair is not retried in a loop');
 });
 
 (async () => {
