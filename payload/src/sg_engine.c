@@ -412,7 +412,7 @@ static void job_finish(int slot, int ok, const char *result_json, const sg_err *
     }
     j->finished_ts = now;
     j->updated_ts = now;
-    if (g_active_slot == slot) g_active_slot = -1;
+    if (g_active_slot == slot) g_active_slot = g_qcount ? g_job_queue[g_qhead] : -1;
     pthread_mutex_unlock(&g_jobs_lock);
     if (!ok && err) {
         char msg[400], det[600];
@@ -426,8 +426,13 @@ static void job_finish(int slot, int ok, const char *result_json, const sg_err *
 static void job_id_of(const sg_job *j, char out[24]) { snprintf(out, 24, "job_%06d", j->seq); }
 
 static int job_submit(const sg_job *tmpl, char out_id[24], sg_err *err) {
+    if (tmpl->kind == JK_RESTORE && sg_is_file(SG_TMP_DIR "/restore.journal")) {
+        sg_err_set(err, "E011", "restore_recovery_pending", "Restore recovery required", NULL);
+        return -1;
+    }
     pthread_mutex_lock(&g_jobs_lock);
-    if (g_active_slot >= 0 && g_jobs[g_active_slot].used && op_is_active(g_jobs[g_active_slot].state)) {
+    int automatic = tmpl->kind == JK_BACKUP && !strcmp(tmpl->backup_type, "automatic");
+    if (!automatic && g_active_slot >= 0 && g_jobs[g_active_slot].used && op_is_active(g_jobs[g_active_slot].state)) {
         int active_seq = g_jobs[g_active_slot].seq;
         pthread_mutex_unlock(&g_jobs_lock);
         char det[160];
@@ -508,7 +513,7 @@ static int job_submit(const sg_job *tmpl, char out_id[24], sg_err *err) {
     g_job_queue[g_qtail] = slot;
     g_qtail = (g_qtail + 1) % JOB_QUEUE;
     g_qcount++;
-    g_active_slot = slot;
+    if (g_active_slot < 0) g_active_slot = slot;
     pthread_cond_signal(&g_jobs_cond);
     pthread_mutex_unlock(&g_jobs_lock);
     return 0;
@@ -544,6 +549,10 @@ static void job_set_running(int slot) {
     pthread_mutex_unlock(&g_jobs_lock);
 }
 
+static pthread_mutex_t save_io = PTHREAD_MUTEX_INITIALIZER;
+void sg_save_io_lock(void) { pthread_mutex_lock(&save_io); }
+void sg_save_io_unlock(void) { pthread_mutex_unlock(&save_io); }
+
 static void *job_worker(void *arg) {
     (void)arg;
     for (;;) {
@@ -554,9 +563,11 @@ static void *job_worker(void *arg) {
         g_qcount--;
         job_kind kind = g_jobs[slot].kind;
         pthread_mutex_unlock(&g_jobs_lock);
+        sg_save_io_lock();
         if (kind == JK_BACKUP) run_backup_job(slot);
         else if (kind == JK_RESTORE) run_restore_job(slot);
         else run_verify_job(slot);
+        sg_save_io_unlock();
     }
     return NULL;
 }
@@ -1102,7 +1113,7 @@ int sg_engine_capabilities_json(sbuf *out) {
                    "\"delete_save_data\",\"rollback_deleted_save\",\"get_native_reregion_progress\"],");
     sbuf_puts(out, "\"features\":{\"automatic_backup\":true,\"game_detection\":\"polling\","
                    "\"playtime_tracking\":\"console_process_watch\",\"backup_on_game_exit\":true,"
-                   "\"backup_on_game_switch\":true,\"backup_on_crash\":\"experimental\",\"only_changed_saves\":true,"
+                   "\"backup_on_game_switch\":true,\"backup_on_crash\":false,\"only_changed_saves\":true,"
                    "\"change_detection\":\"save_content_sha256\",\"multi_profile\":true,"
                    "\"mirror_import\":true,\"batch_backup\":true,\"batch_restore\":true,"
                    "\"weekly_monthly_retention\":true,\"protect_backup\":true,\"verify_backup\":true,"
@@ -1110,7 +1121,7 @@ int sg_engine_capabilities_json(sbuf *out) {
                    "\"destination_fallback\":true,\"compression_configurable\":false,"
                    "\"compression_effective\":\"ZIP (deflate) via the SaveGuard agent\","
                    "\"game_version\":\"best_effort\",\"covers\":true,\"progress_byte_exact\":false,"
-                   "\"notifications_delivery\":\"config_only\",\"gamedb\":true,"
+                   "\"notifications_delivery\":\"system\",\"gamedb\":true,"
                    "\"gamedb_search\":true,\"gamedb_regions\":true,\"gamedb_compat_records\":true,"
                    "\"native_reregion\":true,\"native_reregion_overwrite\":true,\"compat_sync\":true,\"mirror_repair\":true},");
     sbuf_puts(out, "\"destinations\":[{\"id\":\"m2\",\"label\":\"M.2 SSD (console)\",\"console\":true},"
@@ -1874,6 +1885,13 @@ static void period_keys(const char *created_at, char week[16], char month[16]) {
     strftime(month, 16, "%Y-%m", &tmv);
 }
 
+static int meta_is_complete_backup(const sg_meta *m) {
+    if (m->mirror_error_count || (m->has_mirror && !m->mirror_verified)) return 0;
+    for (int i = 0; i < m->extra_mirror_count; i++)
+        if (!m->extra_mirrors[i].verified) return 0;
+    return backup_payload_exists(m->backup_id);
+}
+
 static int meta_is_newest_in_period_locked(const sg_meta *cand, int use_week) {
     char cw[16], cm[16];
     period_keys(cand->created_at, cw, cm);
@@ -1881,7 +1899,7 @@ static int meta_is_newest_in_period_locked(const sg_meta *cand, int use_week) {
         sg_meta *o = &g_backups[j];
         if (o == cand) continue;
         if (strcmp(o->title_id, cand->title_id) != 0 || strcmp(o->user_id, cand->user_id) != 0) continue;
-        if (strcmp(o->integrity_status, "verified") != 0) continue;
+        if (strcmp(o->integrity_status, "verified") != 0 || !meta_is_complete_backup(o)) continue;
         char ow[16], om[16];
         period_keys(o->created_at, ow, om);
         int same = use_week ? (strcmp(ow, cw) == 0) : (strcmp(om, cm) == 0);
@@ -1892,10 +1910,6 @@ static int meta_is_newest_in_period_locked(const sg_meta *cand, int use_week) {
 
 /* A partial backup (failed intended target, even with a fallback copy) is never used as
  * a replacement for the newest complete version and never consumed as retention quota. */
-static int meta_is_complete_backup(const sg_meta *m) {
-    return m->mirror_error_count == 0;
-}
-
 static void prune_group(const char *title_id, const char *user_id, const sg_config *cfg) {
     pthread_mutex_lock(&g_meta_lock);
     int idx[MAX_BACKUPS];
@@ -2008,6 +2022,13 @@ static int backup_one(int slot, const sg_game_entry *game, const char *user_key,
                       sg_meta *out_meta, sg_err *err) {
     (void)slot;
     (void)uid;
+    pthread_mutex_lock(&g_meta_lock);
+    int full = g_nbackups >= MAX_BACKUPS;
+    pthread_mutex_unlock(&g_meta_lock);
+    if (full) {
+        sg_err_set(err, "E002", "backup_index_full", "Backup index full", "{\"limit\":1024}");
+        return -1;
+    }
     if (sg_activity_is_running(game->title_id) ||
         (strcmp(game->save_title_id, game->title_id) != 0 && sg_activity_is_running(game->save_title_id))) {
         char det[160];
@@ -2268,14 +2289,14 @@ static int import_one_mirror(const char *vol_path, const char *dest_id, const ch
     memcpy(id, json_name, idl);
     id[idl] = '\0';
     if (!valid_backup_id_name(id)) return 0;
-    for (int i = 0; i < g_nbackups; i++)
-        if (strcmp(g_backups[i].backup_id, id) == 0) return 0;
-    if (g_nbackups >= MAX_BACKUPS) return 0;
+    int existing = meta_find_locked(id);
+    if (existing >= 0 && backup_payload_exists(id)) return 0;
+    if (existing < 0 && g_nbackups >= MAX_BACKUPS) return 0;
     char jsonpath[900], zippath[900], finaldir[700];
     snprintf(jsonpath, sizeof jsonpath, "%s/PS5SaveGuard/%s/%s/%s", vol_path, title_dir, user_dir, json_name);
     snprintf(zippath, sizeof zippath, "%s/PS5SaveGuard/%s/%s/%s.zip", vol_path, title_dir, user_dir, id);
     backup_paths(id, finaldir, sizeof finaldir, NULL, 0, NULL, 0);
-    if (sg_is_dir(finaldir) || !sg_is_file(zippath)) return 0;
+    if ((existing < 0 && sg_is_dir(finaldir)) || !sg_is_file(zippath)) return 0;
     long long zsize = file_size_ll(zippath);
     if (zsize <= 0) return 0;
     char *txt = read_file_text(jsonpath, 128 * 1024, NULL);
@@ -2313,7 +2334,28 @@ static int import_one_mirror(const char *vol_path, const char *dest_id, const ch
         sg_remove_tree(staging);
         return 0;
     }
+    char sha[65];
+    if (strcmp(m.title_id, title_dir) || strcmp(m.user_id, user_dir) ||
+        sg_sha256_file(szip, sha) != 0 || strcasecmp(sha, m.checksum) || sg_zip_test(szip) != 0) {
+        sg_log_add("warning", "import_verification_failed", "External backup failed validation", NULL);
+        sg_remove_tree(staging);
+        return 0;
+    }
+    if (existing >= 0) {
+        sg_meta *old = &g_backups[existing];
+        char local[700];
+        backup_paths(id, NULL, 0, local, sizeof local, NULL, 0);
+        if (strcasecmp(old->checksum, sha) || strcmp(old->title_id, m.title_id) ||
+            strcmp(old->user_id, m.user_id) || link(szip, local) != 0) {
+            sg_remove_tree(staging);
+            return 0;
+        }
+        sg_remove_tree(staging);
+        goto imported;
+    }
     m.size_bytes = zsize;
+    snprintf(m.integrity_status, sizeof m.integrity_status, "verified");
+    sg_iso_time(sg_now_ts(), m.last_verified_at);
     m.schema_version = m.schema_version ? m.schema_version : 1;
     m.has_mirror = 1;
     snprintf(m.mirror_destination, sizeof m.mirror_destination, "%s", dest_id);
@@ -2322,12 +2364,13 @@ static int import_one_mirror(const char *vol_path, const char *dest_id, const ch
     snprintf(m.mirror_metadata_path, sizeof m.mirror_metadata_path, "%s", jsonpath);
     snprintf(m.mirror_crc32, sizeof m.mirror_crc32, "%s", local_crc);
     m.mirror_verified = strcmp(m.integrity_status, "verified") == 0 ? 1 : 0;
-    m.extra_mirror_count = 0; m.mirror_error_count = 0;
+    m.extra_mirror_count = 0;
     if (meta_write_file_at(smeta, &m) != 0) { sg_remove_tree(staging); return 0; }
     if (rename(staging, finaldir) != 0) { sg_remove_tree(staging); return 0; }
     g_backups[g_nbackups++] = m;
     int seq = atoi(id + 7);
     if (seq >= g_next_backup_seq) g_next_backup_seq = seq + 1;
+imported:
     if (imported_ids) {
         if (imported_count && *imported_count) sbuf_putc(imported_ids, ',');
         sbuf_append_json_string(imported_ids, id);
@@ -2444,6 +2487,8 @@ static void run_backup_job(int slot) {
     }
     pthread_mutex_unlock(&g_jobs_lock);
 
+    int notify_errors = notify && strcmp(cfg.notifications, "none");
+    notify = notify && !strcmp(cfg.notifications, "all");
     sg_err err;
     sg_err_clear(&err);
     sg_game_entry *games = NULL;
@@ -2526,7 +2571,8 @@ static void run_backup_job(int slot) {
                 sg_meta *mb = &g_backups[b];
                 if (strcmp(mb->title_id, game.title_id) != 0 || strcmp(mb->user_id, users[i]) != 0)
                     continue;
-                if (strcmp(mb->integrity_status, "verified") != 0) continue;
+                if (strcmp(mb->integrity_status, "verified") != 0 ||
+                    !meta_is_complete_backup(mb) || !all_requested_copied(&cfg, mb)) continue;
                 if (strcmp(mb->source_fingerprint, fp) != 0) continue;
                 if (!backup_payload_exists(mb->backup_id)) continue;
                 snprintf(dup_id, sizeof dup_id, "%s", mb->backup_id);
@@ -2633,12 +2679,14 @@ static void run_backup_job(int slot) {
     free(games);
     job_finish(slot, 1, res.data, NULL);
     if (notify && complete_notice) backup_notice("Savefile backup complete");
+    else if (notify_errors && !complete_notice) backup_notice("Savefile backup incomplete");
     sbuf_free(&res);
     return;
 
 fail:
     sg_free_saves(saves);
     free(games);
+    if (notify_errors) backup_notice("Savefile backup failed");
     job_finish(slot, 0, NULL, &err);
 }
 
@@ -2992,9 +3040,14 @@ static void run_restore_job(int slot) {
         sg_config cfg;
         sg_config_copy(&cfg);
         sg_meta sm;
-        backup_notice("Savefile backup in progress");
+        cfg.verify_integrity = 1;
+        int show = !strcmp(cfg.notifications, "all");
+        if (show) backup_notice("Savefile backup in progress");
         int safety_rc = backup_one(slot, &game, user_key, target_uid, &cur, &cfg, "pre_restore", "pre_restore", 0, note, &pc, &sm, &err);
-        if (!safety_rc && all_requested_copied(&cfg, &sm)) backup_notice("Savefile backup complete");
+        if (!safety_rc && all_requested_copied(&cfg, &sm)) {
+            if (show) backup_notice("Savefile backup complete");
+        } else if (strcmp(cfg.notifications, "none"))
+            backup_notice(safety_rc < 0 ? "Savefile backup failed" : "Savefile backup incomplete");
         if (safety_rc > 0) {
             char sdet[500];
             snprintf(sdet, sizeof sdet, "{\"backup_id\":\"%s\",\"safety_backup_id\":\"%s\",\"failed_targets\":%d}",
@@ -3420,6 +3473,23 @@ int sg_engine_repair_mirrors(const char *backup_id, sbuf *out, sg_err *err) {
     sbuf_init(&warnings);
     sbuf_putc(&warnings, '[');
     int nwarn = 0;
+    /* A failed first copy has no mirror record yet. Reconstruct only canonical
+     * destinations on connected drives, then use the same staged repair path. */
+    for (int i = 0; i < meta.mirror_error_count; i++) {
+        const char *dest = meta.mirror_error_destination[i];
+        if (strcmp(dest, "m2") && strcmp(dest, "usb") && strcmp(dest, "internal")) continue;
+        if (mirror_path_on_destination(&meta, dest_index(dest))) continue;
+        sg_volume vol;
+        if (!pick_volume(vols, nv, dest, &vol)) {
+            failed_dest[nf] = dest;
+            failed_code[nf++] = "E001";
+            continue;
+        }
+        char path[512], json[512];
+        snprintf(path, sizeof path, "%s/PS5SaveGuard/%s/%s/%s.zip", vol.path, meta.title_id, meta.user_id, backup_id);
+        snprintf(json, sizeof json, "%s/PS5SaveGuard/%s/%s/%s.json", vol.path, meta.title_id, meta.user_id, backup_id);
+        meta_add_mirror(&meta, dest, vol.path, path, json, local_crc, 0, NULL);
+    }
     for (int mi = -1; mi < meta.extra_mirror_count; mi++) {
         if (mi < 0 && !meta.has_mirror) continue;
         const char *store_path = mi < 0 ? meta.mirror_path : meta.extra_mirrors[mi].path;
@@ -3487,6 +3557,26 @@ int sg_engine_repair_mirrors(const char *backup_id, sbuf *out, sg_err *err) {
             append_json_str_item(&warnings, &nwarn, msg);
         }
     }
+    /* Keep failed_dest pointers stable when compacting the error list. */
+    char pending[8][16];
+    for (int i = 0; i < nf; i++) {
+        snprintf(pending[i], sizeof pending[i], "%s", failed_dest[i]);
+        failed_dest[i] = pending[i];
+    }
+    int left = 0;
+    for (int i = 0; i < meta.mirror_error_count; i++) {
+        const char *dest = meta.mirror_error_destination[i];
+        int fixed = 0;
+        for (int k = 0; k < nr; k++) if (!strcmp(repaired[k], dest)) fixed = 1;
+        for (int k = 0; k < na; k++) if (!strcmp(already[k], dest)) fixed = 1;
+        if (fixed) continue;
+        if (left != i) {
+            memcpy(meta.mirror_error_destination[left], dest, sizeof meta.mirror_error_destination[left]);
+            memcpy(meta.mirror_error_code[left], meta.mirror_error_code[i], sizeof meta.mirror_error_code[left]);
+        }
+        left++;
+    }
+    meta.mirror_error_count = left;
     update_meta_copy(&meta);
     /* Refresh metadata files next to every reachable copy after the local meta was rewritten.
      * A metadata failure makes the result partial instead of claiming the copy is fully repaired. */
@@ -3520,7 +3610,7 @@ int sg_engine_repair_mirrors(const char *backup_id, sbuf *out, sg_err *err) {
         snprintf(det, sizeof det, "{\"backup_id\":\"%s\",\"repaired\":%d,\"already_ok\":%d,\"failed\":%d}", backup_id, nr, na, nf);
         sbuf_puts(out, "{\"backup_id\":");
         sbuf_append_json_string(out, backup_id);
-        sbuf_printf(out, ",\"ok\":%s,\"repaired_count\":%d,\"repaired\":[", nf == 0 ? "true" : "false", nr);
+        sbuf_printf(out, ",\"ok\":%s,\"repaired_count\":%d,\"repaired\":[", !nf && !left ? "true" : "false", nr);
         for (int i = 0; i < nr; i++) { if (i) sbuf_putc(out, ','); sbuf_append_json_string(out, repaired[i]); }
         sbuf_puts(out, "],\"already_ok\":[");
         for (int i = 0; i < na; i++) { if (i) sbuf_putc(out, ','); sbuf_append_json_string(out, already[i]); }

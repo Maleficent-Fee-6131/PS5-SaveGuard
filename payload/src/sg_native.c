@@ -18,6 +18,7 @@
 #include "sg_zip.h"
 #include "sg_saves.h"
 #include "sg_activity.h"
+#include "sg_engine.h"
 
 #include <dirent.h>
 #include <dlfcn.h>
@@ -2679,6 +2680,12 @@ int sg_native_rollback_reregion_json(const char *snapshot_dir, const char *targe
     pthread_mutex_lock(&g_native_lock);
     cred_elevate(&cred);
     creds_elevated = 1;
+    if (sg_activity_is_running(target_title_id) || sg_engine_operation_active() ||
+        sg_is_file(SG_TMP_DIR "/restore.journal")) {
+        snprintf(err, errcap, "target_or_service_busy");
+        rc = -5;
+        goto cleanup;
+    }
     if (snapshot_restore_locked(snapshot_dir, uidhex, target_title_id, &mf, &rows_deleted,
                                 &rows_restored, &files_restored, err, errcap) != 0) {
         rc = -5;
@@ -2996,6 +3003,12 @@ int sg_native_rollback_deleted_save_json(const char *snapshot_dir, const char *t
     pthread_mutex_lock(&g_native_lock);
     cred_elevate(&cred);
     creds_elevated = 1;
+    if (sg_activity_is_running(target_title_id) || sg_engine_operation_active() ||
+        sg_is_file(SG_TMP_DIR "/restore.journal")) {
+        snprintf(err, errcap, "target_or_service_busy");
+        rc = -5;
+        goto cleanup;
+    }
     if (delete_snapshot_restore_locked(snapshot_dir, uidhex, target_title_id, &mf, &rows_deleted,
                                        &rows_restored, &files_restored, err, errcap) != 0) {
         rc = -5;

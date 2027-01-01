@@ -18,14 +18,14 @@ The port, token and data directory are configured separately. In console mode th
 | `fallback_enabled` | Boolean | `false` | `true`/`false` | Allows one failed selected target to fall back to `fallback_destination` if it is missing, full or the disk is removed during writing (E001, E002, E009). A fallback target already in `backup_destinations` is not written a second time. |
 | `backup_on_game_exit` | Boolean | `true` | `true`/`false` | Automatic backup when a game is ended and the console then no longer reports any game more than continuously. |
 | `backup_on_game_switch` | Boolean | `true` | `true`/`false` | Automatic backup when switching between two queries directly from Game A to Game B. |
-| `backup_on_crash` | Boolean | `false` | `true`/`false` | Automatic backup if the session was classified as a crash after a connection loss (heuristics, experimental – see KNOWN_ISSUES.md). |
+| `backup_on_crash` | Boolean | `false` | `true`/`false` | Experimental in the Python model. The console detects exits and switches only. The GUI hides this setting on PS5. |
 | `only_changed_saves` | Boolean | `true` | `true`/`false` | Save only with changed game status (automatic backups). Compares the content fingerprint (SHA-256 over sorted relative paths, sizes and file contents of the game status folder) with an existing, verified backup. mtime is deliberately not used (PS5 games can write content without mtime change). Manual backups are never affected. |
 | `max_versions` | Integer | `5` | `1`–`50` | So many of the latest **verified** Backups are always kept per (title, profile). |
 | `keep_weekly_backup` | Boolean | `true` | `true`/`false` | In addition to the latest backup of each ISO calendar week (UTC), the latest verified backup will be retained, even if it is older than `max_versions`. |
 | `keep_monthly_backup` | Boolean | `true` | `true`/`false` | As above, but per calendar month (UTC). |
 | `compression` | Boolean | `true` | `true`/`false` | **Not effective:** SaveGuard archives (Payload and Mock) are always ZIP compressed. The value is accepted and saved; `false` is logged (`compression_setting_ignored`), the backup remains compressed (`compressed: true`). See KNOWN_ISSUES.md. |
 | `verify_integrity` | Boolean | `true` | `true`/`false` | At `true`: complete check of each new backup (SHA-256, ZIP-CRC of all entries, CRC32 of console copy) **before** The release and removal of old versions. At `false`: only SHA-256 + central ZIP structure; new backups get `integrity_status: "unverified"` and nothing is automatically deleted until an `verify_backup` test was successful. |
-| `notifications` | String | `"all"` | `"all"`, `"errors"`, `"none"` | The GUI request for notifications. The backend does not deliver push events; the value is saved and evaluated by the GUI during pollen. |
+| `notifications` | String | `"all"` | `"all"`, `"errors"`, `"none"` | PS5 backup toasts: all events, failures and incomplete backups only, or silent. Batch requests with `notify:false` remain silent. |
 | `excluded_games` | List of strings | `[]` | Title IDs (`A–Z`, `0–9`, `_`; 1–32 characters), max. 500 entries | Games that are never automatically backed up. Normalization on capital letters, duplicates are removed. Checks against the current title ID and Save Title ID. Manual backups are possible. |
 | `logging` | Boolean | `true` | `true`/`false` | At `false`, only warnings/errors are written to the log file; the RAM buffer for `get_logs` remains complete. |
 | `update_url` | String | `https://api.github.com/repos/Maleficent-Fee-6131/PS5-SaveGuard/releases/latest` | empty or `http(s)://…` without spaces, max. 380 characters | Update source for "About SaveGuard"/Auto update of the GUI. The default is the GitHub latest API of the project; an empty value also uses this GitHub source in the GUI. Expected is a GitHub release object or a release list (`tag_name`, `prerelease`, `draft`, `body`, `assets` with `PS5-SaveGuard.exfat` and optional `SHA256SUMS.txt`) or a simple manifest (`version`, `download_url`, `sha256`, `changelog`, `size`). |
@@ -92,7 +92,7 @@ Unknown fields are ignored when loaded from the file and reported as a warning; 
 - Valid change: `revision` increases, Log event `config_reloaded` (Console payload: text "Reloaded configuration file (modified))" .
 - Invalid JSON file when reloading: The last valid configuration remains fully active; Warning `config_reload_failed`.
 - Valid JSON file with individual invalid fields: valid fields are taken over, invalid fields retain their previous value, warning `config_value_ignored`. Missing fields fall back to their default value.
-- `fallback_destination`, `notifications`, `compression` and `language` have no or only indirect effect (see table).
+- The console always verifies safety copies made before restoring a save, even when `verify_integrity` is disabled.
 
 ### Revision and Warnings
 

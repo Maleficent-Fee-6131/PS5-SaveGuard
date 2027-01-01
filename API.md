@@ -285,14 +285,14 @@ Parameters: none. Result (shortened):
   "features": {
     "automatic_backup": true, "game_detection": "polling",
     "playtime_tracking": "console_process_watch",
-    "backup_on_game_exit": true, "backup_on_game_switch": true, "backup_on_crash": "experimental",
+    "backup_on_game_exit": true, "backup_on_game_switch": true, "backup_on_crash": false,
     "only_changed_saves": true, "change_detection": "save_content_sha256",
     "multi_profile": true, "weekly_monthly_retention": true, "protect_backup": true,
     "verify_backup": true, "restore_safety_backup": true, "restore_requires_verified_backup": true,
     "destination_fallback": true, "compression_configurable": false,
     "compression_effective": "ZIP (deflate) via the SaveGuard agent",
     "game_version": "best_effort", "covers": true, "progress_byte_exact": false,
-    "notifications_delivery": "config_only"
+    "notifications_delivery": "system"
   },
   "destinations": [{"id": "m2", "label": "M.2 SSD (console)", "console": true}, "…"],
   "progress_states": ["queued", "running", "verifying", "completed", "failed", "cancelled"],
@@ -305,7 +305,7 @@ Parameters: none. Result (shortened):
 }
 ```
 
-Notes: `backend_mode` is `"console"` (PS5 payload) or `"mock"` (Python). `features.backup_on_crash` is conscious of `"experimental"` (not `true`); in console mode the crash detection is de facto ineffective (see KNOWN_ISSUES.md). `progress_byte_exact` is in console mode `false` (phase based; the mock is byte accurate). `compression_configurable: false` means that `compression: false` is not implemented (archives are always available).
+Notes: `backend_mode` is `"console"` (PS5 payload) or `"mock"` (Python). On PS5 `features.backup_on_crash` is `false`; the model can simulate crashes. Console progress is phase based. The console always compresses archives. System notifications respect `notifications` and the per-job `notify` flag.
 `change_detection` is in Console mode `"save_content_sha256"` (save directory content hash; 0.20 used `"save_listing_mtime_and_size"`). `mock_controls` is empty in Console Mode; in Mock it contains `mock.set_scenario`/`mock.get_scenario`.
 
 ### `get_config`
@@ -601,15 +601,15 @@ The update check is not a backend RPC, but an HTTP(S) GET of the GUI to `config.
 
 ```json
 {
-  "tag_name": "v0.10.0",
+  "tag_name": "v0.10.1",
   "draft": false,
   "prerelease": false,
   "body": "Changes …",
   "assets": [
     {"name": "PS5-SaveGuard.exfat", "size": 67108864, "digest": "sha256:<64 hex>",
-     "browser_download_url": "https://github.com/…/releases/download/v0.10.0/PS5-SaveGuard.exfat"},
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.1/PS5-SaveGuard.exfat"},
     {"name": "SHA256SUMS.txt", "size": 300,
-     "browser_download_url": "https://github.com/…/releases/download/v0.10.0/SHA256SUMS.txt"}
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.1/SHA256SUMS.txt"}
   ]
 }
 ```
@@ -626,10 +626,10 @@ again and checks `<controlDir>/booted.txt` (the new version writes `APP_VERSION`
 - `API_VERSION` is `1.0`. Method names, mandatory fields and meanings are not changed incompatiblely within 1.x; new optional fields or methods can be added. The GUI must ignore unknown fields.
 - `get_version` and `get_capabilities` are the sources for version and function checks when starting the GUI.
 - `config_version` (1) and `backup.schema_version` (1) are separate schema versions.
-- Live operation is the on-console payload (`backend_mode: "console"`, version 0.10.0), accessible under `http://127.0.0.1:8799` on PS5 (or LAN with tokens). GUI does not need to know PS5Upload or a PC service; the Mock (`backend_mode: "mock"`, port 8731) provides the same API for development.
+- Live operation is the on-console payload (`backend_mode: "console"`, version 0.10.1), accessible under `http://127.0.0.1:8799` on PS5 (or LAN with tokens). GUI does not need to know PS5Upload or a PC service; the Mock (`backend_mode: "mock"`, port 8731) provides the same API for development.
 - GUI recommendation: When starting `get_version` + `get_capabilities` + `get_status`, call and align the displayed functions to `features`/`methods` instead of guessing versions. `backend_mode` distinguishes `"console"` and `"mock"`; `mock.*` methods only offer if they are in `methods`.
 
-## Game database and compatibility methods (0.10.0)
+## Game database and compatibility methods (introduced in 0.10.0)
 
 Migration from 0.8.0 (and the local 0.8.1 preview): `get_gamedb_info.reregion` and supported `check_reregion.native_transfer` responses use `beta` in place of `experimental`. `get_native_info` uses `beta_available` in place of `experimental_available`. For transfer decisions, check `native_transfer.supported` for the specific pair. The maturity label alone says nothing about a particular game's acceptance of a save.
 

@@ -850,7 +850,7 @@ EXTRA_TR = {
 "Ausstehend": ["Pending", "En attente", "Pendiente", "In attesa", "Pendente", "In afwachting", "Oczekuje", "Bekliyor", "Ожидает"],
 "Auswahl ist während der Portierung gesperrt. Der Vorgang läuft im Hintergrund weiter.": ["Selection is locked during the transfer. The job continues in the background.", "La sélection est verrouillée pendant le transfert. L'opération continue en arrière-plan.", "La selección está bloqueada durante la transferencia. La operación continúa en segundo plano.", "La selezione è bloccata durante il trasferimento. L'operazione continua in background.", "A seleção fica bloqueada durante a transferência. A operação continua em segundo plano.", "De selectie is vergrendeld tijdens de overdracht. De taak loopt op de achtergrond verder.", "Wybór jest zablokowany podczas transferu. Operacja trwa w tle.", "Aktarım sırasında seçim kilitlidir. İşlem arka planda devam eder.", "Во время переноса выбор заблокирован. Операция продолжается в фоне."],
 "Automatik eingeschaltet · Ziel fehlt": ["Automation on · target missing", "Automatique activée · cible manquante", "Automática activada · falta destino", "Automatica attiva · destinazione mancante", "Automático ativado · falta destino", "Automatisch aan · doel ontbreekt", "Automat włączony · brak celu", "Otomatik açık · hedef yok", "Автоматика включена · нет цели"],
-"Benachrichtigungswunsch (nur gespeichert)": ["Notification preference (saved only)", "Préférence de notification (enregistrée seulement)", "Preferencia de notificación (solo guardada)", "Preferenza notifiche (solo salvata)", "Preferência de notificação (apenas salva)", "Meldingsvoorkeur (alleen opgeslagen)", "Preferencja powiadomień (tylko zapisana)", "Bildirim tercihi (yalnızca kayıtlı)", "Настройка уведомлений (только сохраняется)"],
+"Benachrichtigungen": ["Notifications", "Notifications", "Notificaciones", "Notifiche", "Notificações", "Meldingen", "Powiadomienia", "Bildirimler", "Уведомления"],
 "Bitte Status prüfen und bei Bedarf erneut versuchen.": ["Check the status and retry if needed.", "Vérifiez l'état et réessayez si nécessaire.", "Comprueba el estado y reintenta si es necesario.", "Controlla lo stato e riprova se necessario.", "Verifique o status e tente novamente se necessário.", "Controleer de status en probeer opnieuw indien nodig.", "Sprawdź stan i w razie potrzeby spróbuj ponownie.", "Durumu kontrol edin ve gerekirse yeniden deneyin.", "Проверьте статус и при необходимости повторите."],
 "Cover-Cache geleert": ["Cover cache cleared", "Cache des jaquettes vidé", "Caché de carátulas vaciado", "Cache copertine svuotata", "Cache de capas limpo", "Covercache geleegd", "Wyczyszczono pamięć okładek", "Kapak önbelleği temizlendi", "Кэш обложек очищен"],
 "Cover-Cache geleert: {0} Dateien": ["Cover cache cleared: {0} files", "Cache des jaquettes vidé : {0} fichiers", "Caché de carátulas vaciado: {0} archivos", "Cache copertine svuotata: {0} file", "Cache de capas limpo: {0} arquivos", "Covercache geleegd: {0} bestanden", "Wyczyszczono pamięć okładek: {0} plików", "Kapak önbelleği temizlendi: {0} dosya", "Кэш обложек очищен: {0} файлов"],
@@ -1497,9 +1497,10 @@ const skipped = norm.filter((r) => r.status === "skipped").length;
 const failed = norm.filter((r) => r.status === "failed").length;
 const unknown = norm.filter((r) => r.status === "unknown").length;
 const pending = norm.filter((r) => r.status === "pending").length;
-const rep = { kind, scope, results: norm, ok, skipped, failed, unknown, pending, stopped: !!stopped };
+const rep = { kind, scope, results: norm, ok, skipped, failed, unknown, pending, partial: norm.filter(r => r.status === "partial").length, stopped: !!stopped };
 setBatchReport(rep); setBatchReportPage(0);
 let msg = t("Fertig: {0} erfolgreich, {1} übersprungen, {2} fehlgeschlagen", ok, skipped, failed);
+if (rep.partial) msg += " · " + t("Teilweise") + ": " + rep.partial;
 if (unknown) msg += " · " + t("{0} unklar", unknown);
 if (pending) msg += " · " + t("{0} ausstehend", pending);
 setMessage(msg);
@@ -1539,7 +1540,7 @@ updateBatchProgress(kind, scope, i + 1, plan.length, g.name, 0, t("Alle Profile"
 try {
 const r = await client.current("create_backup", { title_id: g.title_id, notify: false });
 const item = await waitJob(r.operation_id, (pct) => updateBatchProgress(kind, scope, i + 1, plan.length, g.name, pct, t("Alle Profile"), true));
-if (item.state === "completed" && item.result && item.result.partial) results.push({ ...g, user: t("Alle Profile"), status: "failed", reason: t("Teilweise") + ": " + t("Sicherung erstellt") });
+if (item.state === "completed" && item.result && item.result.partial) results.push({ ...g, user: t("Alle Profile"), status: "partial", reason: t("Sicherung erstellt") + " · " + (item.result.backups || []).map(b => (b.failed_targets || []).map(x => destination2(x.destination)).join(", ")).join(" ") });
 else if (item.state === "completed") results.push({ ...g, user: t("Alle Profile"), status: "ok" });
 else if (item.state === "cancelled") results.push({ ...g, user: t("Alle Profile"), status: "skipped", reason: t("Abgebrochen") });
 else if (item.unknown || item.state === "unknown") { results.push({ ...g, user: t("Alle Profile"), status: "unknown", reason: item.message || t("Ergebnis unbekannt") }); paused = true; }
@@ -1640,7 +1641,7 @@ mutation.current = true; setBusy(true); setMessage(t("Sicherungen werden geladen
 try {
 const r = await client.current("import_backups");
 const n = r && typeof r.imported === "number" ? r.imported : (Array.isArray(r && r.backup_ids) ? r.backup_ids.length : 0);
-setMessage(n > 0 ? t("Externe Sicherungen gefunden: {0}", n) : t("Keine externen Sicherungen gefunden."));
+setMessage(n > 0 ? t("Externe Sicherungen gefunden: {0}", n) : t("Externe Sicherungen wurden geprüft; bereits vorhandene Einträge sind kein Neufund."));
 } catch (e) {
 if (e && (e.code === -32601 || e.code === "-32601")) setMessage(t("Automatischer Import externer Sicherungen wird von diesem Agenten nicht unterstützt."));
 else setMessage(cleanError(e));
@@ -1655,8 +1656,6 @@ setPlanBusy(true); mutation.current = true; setBusy(true); setMessage(t("Vorscha
 try {
 const deadline = Date.now() + 6000;
 while (pending2.current && mounted.current && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
-let importRes = null, importSupported = true;
-try { importRes = await client.current("import_backups"); } catch (e) { if (e.code !== -32601 && e.code !== "-32601") throw e; importSupported = false; }
 if (reqId !== restoreReq.current || ep !== connectionRevision.current || !mounted.current || filter.current.key !== reqKey) return;
 const allRes = await fetchAllBackups(client.current, {});
 if (reqId !== restoreReq.current || ep !== connectionRevision.current || !mounted.current || filter.current.key !== reqKey) return;
@@ -1668,7 +1667,7 @@ const games = gamesRes.games || [];
 const chosen = {}, invSeen = {}, badSeen = {}, items = [], excludedRunning = [], excludedInvalid = [];
 for (const b of all) {
 if (!b || !b.backup_id) continue;
-const key = String(b.title_id) + "|" + String(b.user_id);
+const key = String(b.save_title_id || b.title_id) + "|" + String(b.user_id);
 if (chosen[key]) continue;
 if (b.integrity_status !== "verified" || b.payload_available === false) {
 const whyBad = b.payload_available === false ? t("Datei fehlt") : t("Nicht geprüft");
@@ -1679,13 +1678,11 @@ continue;
 chosen[key] = 1;
 const g = games.find((x) => x && (x.title_id === b.title_id || (b.save_title_id && x.save_title_id === b.save_title_id)));
 const item = { backup_id: b.backup_id, game_name: b.game_name || (g && g.name) || b.title_id, title_id: b.title_id, user_id: b.user_id, created_at: b.created_at || "", size_bytes: Number(b.size_bytes) || 0, checksum: b.checksum || "", destination: b.destination || "", integrity_status: b.integrity_status, payload_available: b.payload_available, olderFallback: !!badSeen[key], replaced: badSeen[key] || null };
-if (g && g.running) excludedRunning.push({ ...item, reason: t("Spiel läuft") });
+item.save_title_id = b.save_title_id || b.title_id;
+if (games.some(x => x && x.running && (x.title_id === b.title_id || (x.save_title_id || x.title_id) === item.save_title_id))) excludedRunning.push({ ...item, reason: t("Spiel läuft") });
 else items.push(item);
 }
-const newIds = importSupported && importRes && Array.isArray(importRes.backup_ids) ? importRes.backup_ids.filter((x) => typeof x === "string") : [];
-const newIncluded = newIds.filter((id) => items.some((it) => it.backup_id === id));
-const newExcluded = newIds.filter((id) => !items.some((it) => it.backup_id === id));
-const plan = { items, excludedRunning, excludedInvalid, importSupported, importedCount: importSupported ? Number(importRes && importRes.imported) || 0 : 0, newIncludedIds: newIncluded, newExcludedIds: newExcluded };
+const plan = { items, excludedRunning, excludedInvalid };
 if (reqId !== restoreReq.current || ep !== connectionRevision.current || !mounted.current || filter.current.key !== reqKey) return;
 confirmTriggerRef.current = triggerKey || "bkRestoreAll";
 setConfirmPage(0);
@@ -1712,7 +1709,7 @@ const latest = latestRes.backups;
 const map = {}; for (const b of latest) if (b && b.backup_id) map[b.backup_id] = b;
 for (const it of plan.items) {
 const cur = map[it.backup_id];
-if (!cur || cur.integrity_status !== "verified" || cur.payload_available === false || !versionSame(it, cur)) {
+if (!cur || (cur.save_title_id || cur.title_id) !== it.save_title_id || cur.integrity_status !== "verified" || cur.payload_available === false || !versionSame(it, cur)) {
 setMessage(t("Sicherungsliste hat sich geändert – bitte Vorschau erneut öffnen.")); return;
 }
 }
@@ -1721,7 +1718,7 @@ for (let i = 0; i < primary.length; i++) {
 const it = primary[i];
 if (paused) { results.push({ ...it, status: "pending", reason: t("Unklarer Status – pausiert") }); continue; }
 if (cancelBatch.current) { stopped = true; for (let j = i; j < primary.length; j++) results.push({ ...primary[j], status: "pending", reason: t("Gestoppt") }); break; }
-const g = gamesNow.find((x) => x && (x.title_id === it.title_id || (it.save_title_id && x.save_title_id === it.save_title_id)));
+const g = gamesNow.find((x) => x && x.running && (x.title_id === it.title_id || (x.save_title_id || x.title_id) === it.save_title_id));
 if (g && g.running) { results.push({ ...it, status: "skipped", reason: t("Spiel läuft") }); continue; }
 updateBatchProgress("restore_all", "all", i + 1, primary.length, it.game_name || it.name, 0, it.user_id || "", false);
 try {
@@ -2525,18 +2522,17 @@ compatSyncBusy.current = true;
 const ep = connectionRevision.current;
 try {
 const exp = await longClient.current("export_save_compatibility_sync");
-let res = null;
-try { res = await compatSyncHttp(url + "/v1/compat/sync", { reports: exp && Array.isArray(exp.reports) ? exp.reports : [] }); } catch (e) { return; }
-if (!res || res.status < 200 || res.status >= 300) return;
-let out = null;
-try { out = JSON.parse(res.body); } catch (e) { return; }
-if (!out || out.ok !== true || !Array.isArray(out.entries) || !Array.isArray(out.accepted) || !Number.isFinite(Number(out.revision))) return;
+const reports = (exp.reports || []).slice(0, 50);
+const res = await compatSyncHttp(url + "/v1/compat/sync", { reports });
+const out = JSON.parse(res.body);
+if (res.status < 200 || res.status >= 300 || !out.ok || out.accepted.length < reports.length) throw Error();
 if (ep !== connectionRevision.current || !mounted.current) return;
 await longClient.current("apply_save_compatibility_sync", { revision: Number(out.revision), accepted: out.accepted, entries: out.entries });
 if (ep !== connectionRevision.current || !mounted.current) return;
+if (reports.length === 50 && !out.rejected?.length) compatSyncAgain.current = true;
 reChecksEpoch.current++; reChecksRef.current = {}; setReChecks({}); setReRefreshTick(v => v + 1);
 loadGdbInfo(true);
-} catch (e) {} finally {
+} catch (e) { setMessage("Sync: " + t("Fehlgeschlagen")); } finally {
 compatSyncBusy.current = false;
 if (compatSyncAgain.current) { compatSyncAgain.current = false; syncCompat(); }
 }
@@ -2609,11 +2605,12 @@ h(Button2, { title: t("Meldung schließen"), focusKey: "delSaveReportClose", act
 const renderBatchReport = () => {
 const r = batchReport; if (!r) return null;
 const items = r.results || []; const start = batchReportPage * 8, slice = items.slice(start, start + 8);
-const label = (s) => s === "ok" ? t("Erfolgreich") : s === "skipped" ? t("Übersprungen") : s === "unknown" ? t("Ergebnis unbekannt") : s === "pending" ? t("Ausstehend") : t("Fehlgeschlagen");
+const label = (s) => s === "partial" ? t("Teilweise") : s === "ok" ? t("Erfolgreich") : s === "skipped" ? t("Übersprungen") : s === "unknown" ? t("Ergebnis unbekannt") : s === "pending" ? t("Ausstehend") : t("Fehlgeschlagen");
 const heading = r.kind === "backup_all" ? t("Sicherungsbericht") : t("Wiederherstellungsbericht");
 return h(Panel, { children: [
 h(Tx, { size: "section", children: heading }),
-h(Tx, { tone: r.failed || r.unknown || r.pending ? "danger" : "accent", children: t("Erfolgreich: {0} · Übersprungen: {1} · Fehlgeschlagen: {2} · Unklar: {3} · Ausstehend: {4}", r.ok, r.skipped, r.failed, r.unknown, r.pending) }),
+r.partial ? h(Tx, { tone: "warning", children: t("Teilweise") + ": " + r.partial }) : null,
+h(Tx, { tone: r.failed || r.unknown || r.pending ? "danger" : r.partial ? "warning" : "accent", children: t("Erfolgreich: {0} · Übersprungen: {1} · Fehlgeschlagen: {2} · Unklar: {3} · Ausstehend: {4}", r.ok, r.skipped, r.failed, r.unknown, r.pending) }),
 ...slice.map((x, i) => h(Tx, { size: "hint", tone: x.status === "ok" ? "accent" : (x.status === "failed" || x.status === "unknown") ? "danger" : "normal", children: (x.name || x.title_id || "") + " · " + (x.user_id || x.user || t("Alle Profile")) + " · " + label(x.status) + (x.reason ? " · " + x.reason : "") }, start + i)),
 pageButtons(batchReportPage, items.length, setBatchReportPage, "batchRep"),
 h(Button2, { title: t("Meldung schließen"), focusKey: "batchRepClose", action: () => { setBatchReport(null); setBatchReportPage(0); } })
@@ -2720,7 +2717,6 @@ const autoTrig = [];
 if (config) {
 if (config.backup_on_game_exit) autoTrig.push(t("Bei Spielende"));
 if (config.backup_on_game_switch) autoTrig.push(t("Bei Spielwechsel"));
-if (config.backup_on_crash) autoTrig.push(t("Absturzsicherung (experimentell)"));
 }
 const info = getStorageInfo();
 let autoLabel = t("Lädt …"), autoTone = "normal", autoDetail = "";
@@ -2735,11 +2731,11 @@ else {
 const sa = (d) => d === "usb" ? "USB" : d === "m2" ? "M.2" : d === "internal" ? t("Nur interner Speicher") : destination2(d);
 const miss = info.inactiveList.map(sa).join(", ");
 if (!info.activeList.length && !info.fallbackReady) { autoLabel = miss ? t("Inaktiv ({0} nicht vorhanden)", miss) : t("Inaktiv"); autoTone = "danger"; }
+else if (!autoTrig.length) { autoLabel = t("Kein Auslöser aktiv"); autoTone = "warning"; }
 else if (info.fallbackReady) { autoLabel = t("Ersatzziel aktiv: {0}", destination2(info.fallbackDest)); autoTone = "warning"; }
-else if (info.inactiveList.length) { autoLabel = t("Inaktiv ({0} nicht vorhanden)", miss); autoTone = "warning"; }
+else if (info.inactiveList.length) { autoLabel = t("Aktiv ({0})", info.activeList.map(sa).join(", ")) + " · " + t("Teilweise"); autoTone = "warning"; }
 else if (info.activeList.length === 1 && info.activeList[0] === "local") { autoLabel = t("Nur lokale Kopie"); autoTone = "warning"; }
 else if (info.activeList.length === 1 && info.activeList[0] === "internal") { autoLabel = t("Nur interner Speicher"); autoTone = "warning"; }
-else if (!autoTrig.length) { autoLabel = t("Kein Auslöser aktiv"); autoTone = "warning"; }
 else { autoLabel = t("Aktiv ({0})", info.activeList.map(sa).join(", ")); autoTone = "accent"; }
 }
 autoDetail = autoTrig.length ? t("Auslöser: {0}", autoTrig.join(", ")) : t("Kein Auslöser aktiv");
@@ -2906,7 +2902,7 @@ const good = !bad && b.integrity_status === "verified";
 const allMirrors = [];
 if (b.mirror) allMirrors.push(b.mirror);
 for (const m of (b.extra_mirrors || [])) if (m) allMirrors.push(m);
-const hasBadMirror = allMirrors.some((m) => m.verified !== true);
+const hasBadMirror = b.mirror_errors?.length > 0 || allMirrors.some((m) => m.verified !== true);
 const mirrorText = allMirrors.length ? allMirrors.map((m) => destination2(m.destination) + " · " + t(m.verified ? "Geprüft" : "Ungeprüft") + (m.fallback_from ? " (" + t("Ersatz") + " " + destination2(m.fallback_from) + ")" : "")).join(" · ") : t("Keiner");
 const canMutate = !locked && !listErrorActive && !data.backupsIncomplete;
 const canRestore = canMutate && !bad && b.integrity_status === "verified" && b.payload_available !== false && !running;
@@ -3362,7 +3358,6 @@ config ? hs(F, { children: [
 settingRow("toggle_enabled", t("Automatische Sicherung"), yes(config.enabled), boolOptions("toggle_enabled", "enabled")),
 settingRow("toggle_backup_on_game_exit", t("Bei Spielende"), yes(config.backup_on_game_exit), boolOptions("toggle_backup_on_game_exit", "backup_on_game_exit")),
 settingRow("toggle_backup_on_game_switch", t("Bei Spielwechsel"), yes(config.backup_on_game_switch), boolOptions("toggle_backup_on_game_switch", "backup_on_game_switch")),
-settingRow("toggle_backup_on_crash", t("Absturzsicherung (experimentell)"), yes(config.backup_on_crash), boolOptions("toggle_backup_on_crash", "backup_on_crash")),
 settingRow("toggle_only_changed_saves", t("Nur geänderte Spielstände"), yes(config.only_changed_saves), boolOptions("toggle_only_changed_saves", "only_changed_saves")),
 settingRow("toggle_fallback_enabled", t("Ersatzziel verwenden"), yes(config.fallback_enabled), boolOptions("toggle_fallback_enabled", "fallback_enabled")),
 settingRow("rowMinPlaytime", t("Mindestspielzeit"), config.minimum_playtime_minutes === 0 ? t("Keine Mindestspielzeit") : config.minimum_playtime_minutes + " " + t("Min."), [0, 5, 10, 15, 30, 60].concat([0, 5, 10, 15, 30, 60].includes(config.minimum_playtime_minutes) ? [] : [config.minimum_playtime_minutes]).map((v) => optButton("rowMinPlaytime", v, v === 0 ? t("Keine Mindestspielzeit") : v + " " + t("Min."), config.minimum_playtime_minutes)).concat([h(Button2, { title: t("Eigener Wert …"), focusKey: "opt_rowMinPlaytime_custom", action: () => { if (configBusy) return; setSettingsPanel(null); setCustomEdit({ row: "rowMinPlaytime", key: "minimum_playtime_minutes", min: 0, max: 1440, value: config.minimum_playtime_minutes }); } }, "custom")])),
@@ -3397,7 +3392,7 @@ settingRow("toggle_verify_integrity", t("Integrität automatisch prüfen"), yes(
 ] }) : h(Panel, { children: [h(Tx, { children: t("Konfiguration wird geladen oder Dienst nicht erreichbar.") }), h(Button2, { title: t("Aktualisieren"), focusKey: "cfgRetry", action: () => refresh(true) })] }),
 h(Tx, { size: "section", children: t("Bedienung und Sprache") }),
 config ? hs(F, { children: [
-settingRow("rowNotify", t("Benachrichtigungswunsch (nur gespeichert)"), { all: t("Alle"), errors: t("Nur Fehler"), none: t("Aus") }[config.notifications] || config.notifications, [["all", t("Alle")], ["errors", t("Nur Fehler")], ["none", t("Aus")]].map(([v, label]) => optButton("rowNotify", v, label, config.notifications))),
+settingRow("rowNotify", t("Benachrichtigungen"), { all: t("Alle"), errors: t("Nur Fehler"), none: t("Aus") }[config.notifications] || config.notifications, [["all", t("Alle")], ["errors", t("Nur Fehler")], ["none", t("Aus")]].map(([v, label]) => optButton("rowNotify", v, label, config.notifications))),
 settingRow("toggle_logging", t("Protokoll aktivieren"), yes(config.logging), boolOptions("toggle_logging", "logging"))
 ] }) : null,
 hs(View2, { style: { gap: ~4~ }, children: [
@@ -3531,10 +3526,6 @@ hs(Tx, { size: "hint", children: [`${start + i + 1}. `, it.game_name, " · ", it
 body.push(pageButtons(confirmPage, plan.items.length, setConfirmPage, "confirmRestorePage"));
 if (plan.excludedRunning && plan.excludedRunning.length) body.push(h(Tx, { tone: "warning", size: "hint", children: t("Ausgeschlossen (Spiel läuft): {0}", plan.excludedRunning.map((x) => x.game_name + " / " + x.user_id).join(", ")) }));
 if (plan.excludedInvalid && plan.excludedInvalid.length) body.push(h(Tx, { tone: "warning", size: "hint", children: t("Ausgeschlossen (Datei fehlt oder nicht geprüft): {0}", plan.excludedInvalid.map((x) => x.game_name + " / " + x.user_id + " (" + x.reason + ")").join(", ")) }));
-if (!plan.importSupported) body.push(h(Tx, { size: "hint", children: t("Automatischer Import externer Sicherungen wird von diesem Agenten nicht unterstützt.") }));
-else if (plan.newIncludedIds && plan.newIncludedIds.length) body.push(h(Tx, { size: "hint", children: t("Neu gefundene externe Sicherungen sind in der Vorschau enthalten.") }));
-else if (plan.importedCount > 0) body.push(h(Tx, { size: "hint", children: t("Externe Sicherungen wurden geprüft; bereits vorhandene Einträge sind kein Neufund.") }));
-if (plan.newExcludedIds && plan.newExcludedIds.length) body.push(h(Tx, { tone: "warning", size: "hint", children: t("Neu gefundene Einträge ohne geprüfte Wiederherstellung: {0}", plan.newExcludedIds.length) }));
 body.push(h(Tx, { size: "hint", children: t("Die Auswahl ist fest mit dieser Vorschau verbunden. Ändert sich die Sicherungsliste, wird erneut bestätigt.") }));
 }
 } else if (m === "update_install") {
@@ -3777,7 +3768,7 @@ hs(View2, { style: { flexDirection: "row", gap: ~12~, alignItems: "center" }, ch
 h(StatusDot, { online }),
 h(Tx, { tone: online ? "accent" : connState === "offline" ? "danger" : "warning", children: online ? (status?.service?.mode === "mock" ? t("Simulation verbunden") : t("Dienst verbunden")) : connState === "offline" ? t("Dienst offline") : t("Verbindung wird hergestellt …") })
 ] }),
-hs(Tx, { size: "hint", children: ["GUI v", APP_VERSION, " · Backend ", status?.service?.backend_version || t("Unbekannt")] }),
+hs(Tx, { size: "hint", tone: status?.service?.backend_version && status.service.backend_version !== APP_VERSION ? "warning" : "normal", children: ["GUI v", APP_VERSION, " · Backend ", status?.service?.backend_version || t("Unbekannt")] }),
 !online && connState === "offline" && lastOkAt ? h(Tx, { size: "hint", children: t("Zuletzt verbunden: {0}", fmtEpoch(lastOkAt)) }) : null
 ] })
 ] }),

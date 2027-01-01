@@ -496,8 +496,9 @@ static int shadow_mounted(void) {
     int status = 0;
     char *reply = shadow_post("images", "{}", &status);
     if (!reply) return -1;
-    int mounted = 0;
-    if (status == 200) {
+    int mounted = -1;
+    if (status == 200 && strstr(reply, "\"images\"") && strchr(reply, ']')) {
+        mounted = 0;
         size_t n = strlen(APP_PATH);
         for (char *at = strstr(reply, "\"path\""); at; at = strstr(at + 1, "\"path\"")) {
             char *colon = strchr(at, ':');
@@ -505,6 +506,7 @@ static int shadow_mounted(void) {
             char *q = colon + 1;
             while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') ++q;
             if (*q != '"' || strncmp(q + 1, APP_PATH, n) || q[1 + n] != '"') continue;
+            mounted = -1;
             char *start = at;
             while (start > reply && *start != '{') --start;
             char *end = strchr(q, '}');
@@ -514,7 +516,8 @@ static int shadow_mounted(void) {
                 if (!mc || mc > end) continue;
                 char *v = mc + 1;
                 while (*v == ' ' || *v == '\t' || *v == '\r' || *v == '\n') ++v;
-                if (*v == 't') mounted = 1;
+                if (!strncmp(v, "true", 4)) mounted = 1;
+                else if (!strncmp(v, "false", 5)) mounted = 0;
             }
         }
     }
@@ -522,20 +525,21 @@ static int shadow_mounted(void) {
     return mounted;
 }
 
-static void shadow_release(void) {
+static int shadow_release(void) {
     int status = 0;
     char *reply = shadow_post("games/unmount", "{\"title_id\":\"" TITLE_ID "\"}", &status);
     note("ShadowMount+ games/unmount: %s", reply ? (status == 200 ? "accepted" : "refused") : "no answer");
     free(reply);
     for (int i = 0; i < 40; ++i) {
         int mounted = shadow_mounted();
-        if (mounted <= 0) {
-            if (mounted == 0) note("ShadowMount+ released %s", APP_PATH);
-            return;
+        if (mounted == 0) {
+            note("ShadowMount+ released %s", APP_PATH);
+            return 0;
         }
         usleep(250 * 1000);
     }
-    note("warning: ShadowMount+ still reports %s mounted; image update may need a reboot", APP_PATH);
+    note("error: could not confirm release of %s; leaving installation unchanged", APP_PATH);
+    return -1;
 }
 
 // ---- main -----------------------------------------------------------------------
@@ -742,7 +746,10 @@ int main(void) {
         int failed = 0;
         int exfat_changed = 0;
         if (!exfat_ok) {
-            shadow_release();
+            if (access(APP_PATH, F_OK) == 0 && shadow_release() != 0) {
+                notify_user("SaveGuard update blocked. Close SaveGuard and restart ShadowMount+.");
+                return 1;
+            }
             note("installing %s (embedded)", ASSET_EXFAT);
             if (install_embedded(APP_TMP, APP_PATH, 1, src_exfat_sha, src_exfat_size, err, sizeof err) != 0) {
                 note("error: installing %s failed: %s", ASSET_EXFAT, err);

@@ -407,6 +407,34 @@ class EngineMockTests(unittest.TestCase):
         self.assertTrue(logs)
         self.assertEqual(logs[0]["details"]["safety_backup_id"], safety["backup_id"])
 
+    def test_pre_restore_always_verified_even_when_normal_verification_disabled(self):
+        self.set_config({"verify_integrity": False, "backup_destinations": ["m2", "usb"],
+                         "backup_destination": "m2", "fallback_enabled": False})
+        result(self.R("mock.set_scenario", {"usb_attached": False}))
+        op = wait_op(self.svc, result(self.R("restore_backup", {"backup_id": "backup_000012"}))["operation_id"])
+        self.assertEqual(op["state"], "completed")
+        safety = self.svc.store.get(op["result"]["safety_backup_id"])
+        self.assertEqual(safety["integrity_status"], "verified")
+        self.assertTrue(safety["mirror_errors"])
+
+    def test_repair_retries_missing_first_copy_and_auto_rechecks_partial(self):
+        self.set_config({"only_changed_saves": True, "backup_destinations": ["m2", "usb"],
+                         "backup_destination": "m2", "fallback_enabled": False})
+        result(self.R("mock.set_scenario", {"usb_attached": False}))
+        op = self.backup_and_wait("PPSA91001")
+        bid = op["result"]["backup_ids"][0]
+        self.assertTrue(op["result"]["partial"])
+        self.assertFalse(result(self.R("repair_backup_mirrors", {"backup_id": bid}))["ok"])
+        result(self.R("mock.set_scenario", {"usb_attached": True}))
+        auto = self.svc.engine.start_auto_backup(dict(title_id="PPSA91001", name="Nebula Racer",
+                                                       reason="exit", session_seconds=700, session_minutes=12))
+        current = wait_op(self.svc, auto["operation_id"])["result"]
+        self.assertTrue(current["backup_ids"])
+        self.assertFalse(current["partial"])
+        repair = result(self.R("repair_backup_mirrors", {"backup_id": bid}))
+        self.assertIn("usb", repair["repaired"])
+        self.assertFalse(self.svc.store.get(bid)["mirror_errors"])
+
     def test_restore_refuses_wrong_profile(self):
         before = len(self.svc.store.all())
         r = self.R("restore_backup", {"backup_id": "backup_000016", "user_id": "user_00000002"})
@@ -632,6 +660,10 @@ class EngineMockTests(unittest.TestCase):
         # restore the copy for deletion checks
         payload = self.svc.store.payload_path(first["backup_id"]).read_bytes()
         self.adapter.mock_put_file(extra["path"], payload)
+        # A manually replaced file is not eligible for retention until reverified.
+        recheck = wait_op(self.svc, result(self.R("verify_backup", {"backup_id": first["backup_id"]}))["operation_id"])
+        self.assertEqual(recheck["state"], "completed")
+        self.assertTrue(self.svc.store.get(first["backup_id"])["extra_mirrors"][0]["verified"])
         info = result(self.R("create_backup", {"title_id": "PPSA91004"}))
         second = wait_op(self.svc, info["operation_id"])
         self.assertEqual(second["state"], "completed")

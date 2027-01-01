@@ -42,6 +42,8 @@ int sg_engine_verify_backup(const char *backup_id, sbuf *out, sg_err *err);
 int sg_engine_delete_backup(const char *backup_id, sbuf *out, sg_err *err);
 int sg_engine_repair_mirrors(const char *backup_id, sbuf *out, sg_err *err);
 int sg_engine_operation_active(void);
+void sg_save_io_lock(void);
+void sg_save_io_unlock(void);
 int sg_engine_protect_backup(const char *backup_id, int protected_flag, sbuf *out, sg_err *err);
 int sg_engine_progress_json(const char *operation_id, int limit, sbuf *out, sg_err *err);
 int sg_engine_set_paused(int paused, sbuf *out);

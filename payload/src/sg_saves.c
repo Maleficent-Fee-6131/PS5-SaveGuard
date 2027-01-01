@@ -750,15 +750,22 @@ static int ps5upload_restore_prepare(const char *title_dir) {
 }
 
 static void rollback_copy(const char *rollback_dir, const char *target) {
-    if (sg_clear_dir(target) != 0) LOG_WARN("restore_rollback", "save folder could not be cleared for rollback");
-    if (copy_tree_to(rollback_dir, target, NULL) != 0)
-        LOG_ERROR("restore_rollback_failed", "Rollback copy failed; old files remain in /data/PS5SaveGuard/tmp");
+    if (sg_clear_dir(target) != 0 || copy_tree_to(rollback_dir, target, NULL) != 0) {
+        LOG_ERROR("restore_rollback_failed", "Rollback failed; journal and old files retained for recovery");
+        return;
+    }
+    sync();
+    if (unlink(JOURNAL_PATH) == 0) sg_remove_tree(rollback_dir);
 }
 
 int sg_restore_archive(const char *title, uint32_t uid, const char *save_path,
                        const char *archive_path, long long *files_out, long long *bytes_out,
                        char *err_key, size_t err_cap) {
     set_errkey(err_key, err_cap, "io_error");
+    if (sg_is_file(JOURNAL_PATH)) {
+        set_errkey(err_key, err_cap, "restore_recovery_pending");
+        return -1;
+    }
     int is_ps4 = 0;
     if (!sg_valid_title(title) || !save_path || !sg_valid_save_path(save_path, uid, title, &is_ps4)) {
         set_errkey(err_key, err_cap, "bad_path");
@@ -847,23 +854,25 @@ int sg_restore_archive(const char *title, uint32_t uid, const char *save_path,
     }
     if (sg_clear_dir(save_path) != 0) {
         rollback_copy(rollback, save_path);
-        unlink(JOURNAL_PATH);
         sg_remove_tree(staging);
-        sg_remove_tree(rollback);
+        if (sg_is_file(JOURNAL_PATH)) set_errkey(err_key, err_cap, "restore_recovery_pending");
         return -1;
     }
     long long installed = 0;
     if (copy_tree_to(title_dir, save_path, &installed) != 0) {
         int e = errno;
         rollback_copy(rollback, save_path);
-        unlink(JOURNAL_PATH);
         sg_remove_tree(staging);
-        sg_remove_tree(rollback);
-        set_errkey(err_key, err_cap, e == ENOSPC ? "no_space" : "io_error");
+        set_errkey(err_key, err_cap, sg_is_file(JOURNAL_PATH) ? "restore_recovery_pending" :
+                   (e == ENOSPC ? "no_space" : "io_error"));
         return -1;
     }
     sync();
-    unlink(JOURNAL_PATH);
+    if (unlink(JOURNAL_PATH) != 0) {
+        rollback_copy(rollback, save_path);
+        sg_remove_tree(staging);
+        return -1;
+    }
     sg_remove_tree(staging);
     sg_remove_tree(rollback);
     sync();
@@ -876,6 +885,7 @@ int sg_restore_archive(const char *title, uint32_t uid, const char *save_path,
 void sg_restore_recover(void) {
     sg_mkdir_p(SG_TMP_DIR, 0777);
     char *j = read_text_file(JOURNAL_PATH, 4096, NULL);
+    if (!j && sg_is_file(JOURNAL_PATH)) return;
     if (j) {
         char target[1024] = "", rollback[1024] = "";
         char *nl = strchr(j, '\n');
@@ -894,7 +904,7 @@ void sg_restore_recover(void) {
             LOG_WARN("restore_recovery", "Interrupted restore detected, rolling back");
             if (sg_clear_dir(target) == 0 && copy_tree_to(rollback, target, NULL) == 0) {
                 sync();
-                unlink(JOURNAL_PATH);
+                if (unlink(JOURNAL_PATH) != 0) return;
                 ok = 1;
                 LOG_INFO("restore_recovered", "Interrupted restore rolled back");
             } else {

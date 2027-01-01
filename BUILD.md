@@ -48,7 +48,7 @@ The build compiles each module with `--target=x86_64-sie-ps5 -O2 -fPIC -fno-plt 
 4. Set tokens for LAN access: `POST /api/pair {"token":"…"}` (loopback anytime; LAN only while no token is set).The GUI on the PS5 uses `http://127.0.0.1:8799` without tokens.
 5. Restart: End old payload process (appears as `payload.elf` in process listing) and send ELF again. Port 8799 must be free; occupied ports lead to `agent_start_failed` in the log.
 
-## 1b. Build GUI image 0.10.0 and update helper
+## 1b. Build GUI image 0.10.1 and update helper
 
 The GUI image is a byte patch of the compiled PS5 react image (`eboot.bin` with the two JS bundles 1080p/4K). The basis is the checked-in `gui-fixes-v0.4.0/PS5_SaveGuard_GUI_v0.4.0_Motion.exfat`; the script `gui-fixes-v0.7.0/build_gui_fix6.py` reads the central `VERSION`, patches both bundles, checks them with `node --check` and inserts the update helper into the exfat root (reproducible, fixed timestamp).
 
@@ -58,13 +58,13 @@ python tools\build_helpers.py
 # CC/LD updater.c, relauncher.c -> payload/dist/updater.elf (129.432 B), payload/dist/relauncher.elf (127.872 B)
 # requires LLVM, ps5-payload-dev SDK and crt1.o (see payload/build.py). Sources: tools/updater/*.c (ps5-react, GPL-3.0-or-later)
 python gui-fixes-v0.7.0\build_gui_fix6.py
-# -> gui-fixes-v0.7.0/PS5_SaveGuard_GUI_v0.10.0_Motion.exfat (67,108,864 B)
+# -> gui-fixes-v0.7.0/PS5_SaveGuard_GUI_v0.10.1_Motion.exfat (67,108,864 B)
 # Test build with a different app version (do not publish): --app-version 0.6.2 --out <path>
 ```
 
 `build_gui_fix6.py` uses `%TEMP%\opencode\review_v030` as a scratch directory (bundles/eboot); `node` must be in `PATH`.
 
-### Audit-fixed GUI 0.10.0 (build_gui_fix7.py)
+### Audit-fixed GUI 0.10.1 (build_gui_fix7.py)
 
 The current GUI is built with the audit layer on top of fix6:
 
@@ -82,28 +82,28 @@ node tools\gui_audit_tests.cjs "$env:TEMP\opencode\review_v030\v070_gdb_C.pre.js
 python -m unittest tests.test_gui_audit -v
 ```
 
-The Python test rebuilds the image and runs both variants; expected result is `45 passed, 0 failed`, plus 37 probes, 48 special cases and 30 new 0.11 checks per variant. The update helpers are already included in the release image (`/app0/updater.elf`, `/app0/relauncher.elf`) and are not delivered separately.
+The Python test rebuilds the image and runs both variants; expected result is `45 passed, 0 failed`, plus 37 probes, 48 special cases and 30 additional checks per variant. The update helpers are already included in the release image (`/app0/updater.elf`, `/app0/relauncher.elf`) and are not delivered separately.
 
 Build and check release assets (stable names for the auto-updater):
 
 ```powershell
-python tools\prepare_release.py --out "$env:TEMP\opencode\release_v0112_test"
-python tools\prepare_release.py --verify "$env:TEMP\opencode\release_v0112_test"
-# Test-build assets: PS5-SaveGuard.exfat, saveguard_installer.elf,
-#         PS5-SaveGuard-0.10.0-source.zip, SHA256SUMS.txt
+python tools\prepare_release.py --out "$env:TEMP\opencode\release_v0101"
+python tools\prepare_release.py --verify "$env:TEMP\opencode\release_v0101"
+# Release assets: PS5-SaveGuard.exfat, saveguard_installer.elf,
+#         PS5-SaveGuard-0.10.1-source.zip, SHA256SUMS.txt
 ```
 
 `taskset`/Linux is not necessary; all scripts run on Windows with Python 3.11+ and LLVM. Sources of `updater.c`/`relauncher.c` are available on GPL 3.0-or-later (licence: `tools/updater/LICENSE.ps5-react`); SaveGuard itself remains MIT-licensed, the helpers are supplied as separate ELF files in the image without any change.
 
 
-## 1c. Build Installer/First Installation Payload (from 0.6.0, current 0.10.0)
+## 1c. Build Installer/First Installation Payload (from 0.6.0, current 0.10.1)
 
 `installer/installer.c` is an independent PS5 payload (ELF loader 9021, ShadowMount+ 10101). `installer/build_installer.py` embeds `VERSION`, the GUI image and the agent zlib-compressed into the ELF; therefore, first build agent, helper and GUI image, then the installer. The installer links no network code (`libz` only, no curl/OpenSSL), and when installation or repair starts it shows a short PS5 system notification.
 
 ```powershell
 python installer\build_installer.py
-# -> installer/dist/saveguard_installer.elf (15,074,632 B; libz only, no curl/OpenSSL)
-# embedded: version=0.10.0 exfat_sha256=<App image> agent_sha256=<Agent>
+# -> installer/dist/saveguard_installer.elf (15,074,768 B; libz only, no curl/OpenSSL)
+# embedded: version=0.10.1 exfat_sha256=<App image> agent_sha256=<Agent>
 ```
 
 Required as `payload/build.py` LLVM + ps5-payload-dev-SDK + `crt1.o`. Details of behavior, tests and limitations: [INSTALLER.md](INSTALLER.md).
@@ -125,7 +125,7 @@ python -m saveguard call get_status --url http://127.0.0.1:8731/rpc
 python -m unittest discover -s tests -t .
 ```
 
-Expected result (01.01.2027, version 0.10.0 release): **139 tests, 138 passed, 1 skipped** (the skipped
+Expected result (01.01.2027, version 0.10.1): **141 tests, 140 passed, 1 skipped** (the skipped
 Test is the optional read-only PS5Upload Live test from v0.1.0, no longer part of live operation). Runtime ca. 35-45 see `tests/test_release.py` checks central version, update default, release assets and embedded checksums in the installer ELF; `tests/test_installer_parse.py` compiles `installer/parse.c` on the host (MSVC) and tests the JSON/hash helpers (will be skipped without host compiler).
 35–45 s.
 

@@ -1,6 +1,14 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.10.0** (release).
+State: **01.01.2027**, repository/package version **0.10.1**.
+
+## 0.10.1 release status (01.01.2027)
+
+- **Verified offline:** 141 Python tests (140 passed, 1 skipped optional legacy PS5Upload live test), GUI A/C 45 audit groups + 37 probes + 48 special cases + 30 additional checks, Worker tests, installer host tests and `verify_examples.py`.
+- **Artifacts:** GUI `3ef66f22…` (CRC32 `2e669e56`, slack A 3206 / C 3172 bytes), agent `2643fad7…`, installer `59e9015c…`.
+- **Fixed in this release:** restore recovery copies, serialized restores/native rollbacks, mandatory verification of pre-restore backups, complete-backup retention with missing mirrors, mirror repair and local recovery, import validation, deferred/retried automatic backups, bounded index behavior, read-only restore preview with save-folder deduplication, truthful automatic status, working notification preferences, batch reports, compatibility sync batching, guarded image replacement, and the HTTP test connection reset.
+- **PS5 test:** final app, agent and installer 0.10.1 were exercised on FW 14.42. The boot/autoload installer confirmed ShadowMount+ release, installed the final GUI image, updated the manifest and restarted the agent; the app wrote the 0.10.1 boot marker. A temporary manual backup passed verification and was removed; all 74 existing backup inventory entries stayed unchanged. No existing save was changed. See [V0.10.1_TEST.md](V0.10.1_TEST.md).
+- **Installation paths:** the autoload/boot installer update was verified. A hot transfer of the earlier first 0.10.1 installer candidate preceded a console freeze requiring a forced shutdown; that scenario was not repeated. Use the autoload path or close SaveGuard before manual installation. Notification language and the general timeout translation are intentionally unchanged.
 
 ## 0.10.0 release status (01.01.2027)
 

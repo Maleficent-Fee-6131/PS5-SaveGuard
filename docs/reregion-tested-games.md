@@ -1,6 +1,6 @@
 # Native Re-Region (Beta) — tested games
 
-State: 01.01.2027, PS5 firmware 14.42, release 0.10.0.
+State: 01.01.2027, PS5 firmware 14.42, repository version 0.10.1. Re-Region gameplay tests remain those recorded for 0.10.0; no new game port was performed for 0.10.1.
 
 The following games were successfully ported on the console with SaveGuard's native Re-Region flow and confirmed by the user in game. These are the only pairs currently documented as successful in-game tests.
 

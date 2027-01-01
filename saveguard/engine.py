@@ -827,11 +827,16 @@ class BackupEngine:
         }
 
     def _find_verified_by_fingerprint(self, title_id: str, user_key: str, fp: str) -> dict[str, Any] | None:
+        cfg = self.config_manager.get()
+        targets = set(cfg.get("backup_destinations") or [cfg["backup_destination"]]) - {"local"}
         for meta in self.store.all():  # newest first
             if (
                 meta.get("title_id") == title_id
                 and meta.get("user_id") == user_key
                 and meta.get("source_fingerprint") == fp
+                and not meta.get("mirror_errors")
+                and targets.issubset({m.get("destination") for m in
+                    [meta.get("mirror"), *(meta.get("extra_mirrors") or [])] if m and m.get("verified")})
                 and meta.get("integrity_status") == "verified"
                 and self.store.payload_exists(str(meta.get("backup_id")))
             ):
@@ -1175,6 +1180,8 @@ class BackupEngine:
             m for m in self.store.all()
             if m.get("title_id") == title_id and m.get("user_id") == user_key
             and not m.get("mirror_errors")
+            and self.store.payload_exists(m["backup_id"])
+            and all(copy.get("verified") for copy in [m.get("mirror"), *(m.get("extra_mirrors") or [])] if copy)
         ]
         if len(group) <= 1:
             return []
@@ -1258,6 +1265,23 @@ class BackupEngine:
         already_ok: list[str] = []
         failed: list[dict[str, str]] = []
         warnings: list[str] = []
+        for error in meta.get("mirror_errors") or []:
+            dest = error["destination"]
+            if any(m.get("destination") == dest for m in mirrors):
+                continue
+            volume = self._pick_volume(volumes, dest)
+            if not volume:
+                failed.append({"destination": dest, "error_code": "E001"})
+                continue
+            mount = volume["path"].rstrip("/")
+            base = f"{mount}/{CONSOLE_ROOT}/{meta['title_id']}/{meta['user_id']}/{backup_id}"
+            mirror = dict(destination=dest, mount=mount, path=base + ".zip",
+                          metadata_path=base + ".json", verified=False)
+            mirrors.append(mirror)
+            if not meta.get("mirror"):
+                meta["mirror"] = mirror
+            else:
+                meta.setdefault("extra_mirrors", []).append(mirror)
         for mirror in mirrors:
             mdest = str(mirror.get("destination") or "")
             vol = self._pick_volume(volumes, mdest)
@@ -1309,6 +1333,8 @@ class BackupEngine:
                 mirror["path"] = eff
                 mirror["metadata_path"] = eff_meta
         if repaired or already_ok:
+            meta["mirror_errors"] = [e for e in meta.get("mirror_errors") or []
+                                     if e["destination"] not in repaired + already_ok]
             self.store.save_meta(meta)
             meta_path = str(self.store.backup_dir(backup_id) / "meta.json")
             for mirror in mirrors:
@@ -1325,6 +1351,8 @@ class BackupEngine:
                         backup_id=backup_id, destination=mirror.get("destination"), error=str(exc),
                     )
                     warnings.append(f"Metadata copy failed on {mirror.get('destination')}")
+                    mirror["verified"] = False
+                    self.store.save_meta(meta)
                     failed.append({"destination": str(mirror.get("destination") or ""), "error_code": "E099"})
         result = {
             "backup_id": backup_id, "ok": not failed, "repaired_count": len(repaired),
@@ -1685,7 +1713,7 @@ class BackupEngine:
                 setpct(12 + 30 * clamp(frac, 0.0, 1.0), "safety_backup", key)
 
             safety, _partial = self._backup_one(
-                op_id=op_id, game=game, user_key=target_user, user_saves=matching, cfg=cfg,
+                op_id=op_id, game=game, user_key=target_user, user_saves=matching, cfg={**cfg, "verify_integrity": True},
                 backup_type="pre_restore", trigger="pre_restore", session_minutes=0,
                 note=f"Automatic backup before restoring {backup_id}",
                 emit=emit_safety,

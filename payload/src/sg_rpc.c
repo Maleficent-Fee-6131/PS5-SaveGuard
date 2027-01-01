@@ -731,7 +731,9 @@ static void do_native_rollback_reregion(const jval *params, sbuf *res, sbuf *res
         r_req_str(params, "user_id", user, sizeof user, bad, sizeof bad) != 0) {
         rpc_invalid_params(resp, id_json, bad[0] ? bad : "snapshot_dir, target_title_id and user_id are required"); return;
     }
+    sg_save_io_lock();
     int rc = sg_native_rollback_reregion_json(snapshot, target, user, res, err, sizeof err);
+    sg_save_io_unlock();
     if (rc == -1) { rpc_invalid_params(resp, id_json, err[0] ? err : "invalid parameters"); return; }
     if (rc != 0) {
         char data[256];
@@ -771,7 +773,9 @@ static void do_native_rollback_deleted_save(const jval *params, sbuf *res, sbuf 
         r_req_str(params, "user_id", user, sizeof user, bad, sizeof bad) != 0) {
         rpc_invalid_params(resp, id_json, bad[0] ? bad : "snapshot_dir, target_title_id and user_id are required"); return;
     }
+    sg_save_io_lock();
     int rc = sg_native_rollback_deleted_save_json(snapshot, target, user, res, err, sizeof err);
+    sg_save_io_unlock();
     if (rc == -1) { rpc_invalid_params(resp, id_json, err[0] ? err : "invalid parameters"); return; }
     if (rc != 0) {
         char data[256];

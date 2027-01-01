@@ -206,7 +206,9 @@ class SaveGuardRequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             length = -1
         if path != "/rpc":
-            self.close_connection = True  # request body (if any) stays unread
+            if 0 < length <= MAX_BODY_BYTES:
+                self.rfile.read(length)
+            self.close_connection = True
             self._send_json(404, {"error": "not_found", "path": path})
             return
         if length < 0 or length > MAX_BODY_BYTES:

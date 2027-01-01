@@ -134,3 +134,9 @@ Third GUI audit round (SaveGuard-Audit-ef2b958c.zip, 30 work points / 48 special
 - Various UI bug fixes: deterministic controller/focus navigation (top-bar Down, Games/Re-Region first-item focus, Suchen Up/Down, L2/R2-only categories, Overview row/column stepping), compact search panels with Suchen / Suche beenden and Circle-close, automatic backup loading with localized wait text and no refresh button, visible information-only storage cards (X does nothing), page scroll to the bottom, and Settings without the extra Pause/Resume button.
 - Batch backups (Alle sichern) no longer show repeated system toasts; single, automatic and restore-safety backups keep notifications.
 - Release artifacts: GUI image SHA-256 b28fe6e48da2b5f46d752411f11627c09017a57b94e28d29d26bbfb0c736f8dd, CRC32 43e0bd4a, slack A 197 / C 163 bytes; installer 114b3f051e8ed5929ebd6349d48c9461ca317ee4f979728a5618dc8476d5927c (15,074,696 B); agent 0.10.0 fec259c34b4cf131f2dbad7b3abcef80743f9e1ddc0dfcb76a13393879fe21a5 (5,099,608 B).
+
+
+0.10.1 release (01.01.2027):
+- Restore-all preview is read-only and deduplicates by save folder and profile; version mismatch warning; notification preference controls system toasts; partial batches have their own status; automatic status uses supported triggers and working destinations; repair available for failed initial copies; compatibility sync batches 50 reports and reports errors.
+- Release artifacts (final): GUI image SHA-256 3ef66f220191314acc71772a0a2c2336d62e19c256f90820bcae49e103ee7a19, CRC32 2e669e56, slack A 3206 / C 3172 bytes; installer 59e9015c3aa51fadb77245aa00f85d47002dafd7d4bbcd47ddb7c4992e8de83d (15,074,768 B); agent 2643fad7a2607824e05d8d881dc051afe78e7d66b9d04efef64141bfdf67f20e (5,140,680 B).
+- The final installer was live-tested on the PS5 via autoload: it confirmed image release, installed the final GUI and restarted the agent. The earlier hot-transfer freeze was not reproduced during this test. See V0.10.1_TEST.md.

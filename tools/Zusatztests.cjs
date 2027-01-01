@@ -38,7 +38,7 @@ await probe('T09 Doppelte IDs bei Seitenwechsel',async()=>{
 await probe('T10 Unvollständige Liste bei vorzeitig leerer Seite',async()=>{
  const {env}=await makeWorld();let r;try{r=await env.sg.fetchAllBackups(async(_,p)=>({total:4,backups:p.offset?[]:base().backups}),{})}catch{return [true,'blocked']}return [!!r.incomplete,{rows:r.backups.length,total:r.total}]});
 await probe('T11 Abbruch der Vorschau durch Tabwechsel respektieren',async()=>{
- const {app:a,w}=await makeWorld(),d=deferred();await go(a,2);w.custom.import_backups=()=>d.promise;await a.pressKey('bkRestoreAll');await go(a,4);d.resolve({imported:0});await a.flush(70);return [!btn(a,'confirmRestoreAll'),{modal:btn(a,'confirmRestoreAll')}]});
+ const {app:a,w}=await makeWorld(),d=deferred();await go(a,2);w.custom.get_backups=()=>d.promise;await a.pressKey('bkRestoreAll');await go(a,4);d.resolve({backups:w.backups,total:w.backups.length});await a.flush(70);return [!btn(a,'confirmRestoreAll'),{modal:btn(a,'confirmRestoreAll')}]});
 await probe('T12 Re-Region bei gleicher Region und anderer ID (Produktentscheidung)',async()=>{
  const d=base();d.games[1].db_region='EU';const {app:a}=await makeWorld({...d,savesBackedUp:true});await go(a,3);const card=a.byKey('reCard_PPSA01717');return [!!card&&!card.text.includes('Abweichend')&&/Title-ID/i.test(card.text),card?.text]});
 await probe('T13 Aufwärts/Abwärts-Ziel in Re-Region bei Prüffehler',async()=>{

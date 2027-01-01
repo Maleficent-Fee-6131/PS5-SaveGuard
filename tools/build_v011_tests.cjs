@@ -323,8 +323,8 @@ test('partial backup result is shown as partial, not full success (single + batc
   await b.app.pressKey('navTab1'); await b.app.settle();
   await b.app.pressKey('backupAll'); await b.app.pressKey('batchSelectAll'); await b.app.flush(120); await b.app.settle();
   const bt = b.app.last().text;
-  assert(bt.includes('Sicherungsbericht') && bt.includes('Fehlgeschlagen: 1') && !bt.includes('Erfolgreich: 1'), 'batch partial is failure: ' + bt.slice(-700));
-  assert(bt.includes('Teilweise: Sicherung erstellt'), 'batch partial reason shown');
+  assert(bt.includes('Sicherungsbericht') && bt.includes('Fehlgeschlagen: 0') && !bt.includes('Erfolgreich: 1'), 'partial has its own category: ' + bt.slice(-700));
+  assert(bt.includes('Teilweise: 1') && bt.includes('Sicherung erstellt') && bt.includes('M.2'), 'batch partial reason shown');
   const batchCalls = b.w.calls.filter((c) => c.method === 'create_backup');
   assert(batchCalls.length === 1 && batchCalls[0].params.notify === false, 'batch backup suppresses toasts');
 });

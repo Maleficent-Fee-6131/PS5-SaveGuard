@@ -1,5 +1,27 @@
 # Version history
 
+## 0.10.1 - 2027-01-01
+
+### Backup and restore safety
+- Failed restore rollbacks keep the recovery journal and old save copy until the rollback succeeds. Restores and native rollbacks do not overlap, and native rollbacks reject a running game or active operation.
+- Safety backups made before a restore are always verified, even when automatic integrity checking is disabled.
+- Weekly and monthly retention ignores incomplete backups. Missing mirrors on connected drives can be repaired, including a destination that failed when the backup was created, and a missing local backup file can be restored from an external copy.
+- Imported archives are checked by SHA-256 and ZIP integrity before being marked verified.
+- Automatic backups deferred by a busy job run afterwards. Already-complete backup targets are not copied again after a temporary drive failure, and changed-save detection only treats complete backups as duplicates.
+- A full 1,024-entry backup index refuses new backups with `E002` instead of saving an entry that the console cannot list.
+
+### Interface and notifications
+- Restore-all preview is read-only, avoids restoring two backups to the same save folder and profile, and rechecks changes before starting.
+- Partial batch backups are reported separately from failed backups.
+- The notification setting now controls console toasts: all events, failures and incomplete backups only, or none. Batch backups remain silent.
+- Automatic backup status uses the triggers the console actually supports and distinguishes a working target from missing targets. The ineffective crash backup switch is hidden on the console.
+- Backup repair is available for failed initial mirrors, and the UI warns when GUI and agent versions differ.
+
+### Compatibility and service
+- Community compatibility sync sends at most 50 reports per request, continues with the next batch, and shows failures.
+- The installer leaves the installation unchanged if ShadowMount+ does not confirm that the old image was released.
+- The local Python HTTP service consumes unknown request bodies before responding, avoiding connection resets under Windows.
+
 ## 0.10.0 - 2027-01-01
 
 - Various UI bug fixes

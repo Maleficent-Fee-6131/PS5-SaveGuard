@@ -173,6 +173,8 @@ class SaveGuardService:
                 )
 
         self._stop_event = threading.Event()
+        self._pending_auto = {}
+        self._pending_lock = threading.Lock()
         self._watcher: threading.Thread | None = None
 
     # ------------------------------------------------------------------
@@ -209,6 +211,12 @@ class SaveGuardService:
         while not self._stop_event.wait(1.0):
             try:
                 self.housekeeping()
+                if self.jobs.active() is None:
+                    with self._pending_lock:
+                        title = next(iter(self._pending_auto), None)
+                        session = self._pending_auto.pop(title, None)
+                    if session:
+                        self._on_session_end(session)
             except Exception:
                 pass
 
@@ -256,9 +264,11 @@ class SaveGuardService:
             self.engine.start_auto_backup(session)
         except SaveGuardError as exc:
             if exc.code == "E011":
-                self.log.warning(
-                    "auto_backup_skipped_busy",
-                    f"Automatic backup for {session.get('name') or title} skipped because another operation is active",
+                with self._pending_lock:
+                    self._pending_auto[title] = dict(session)
+                self.log.info(
+                    "auto_backup_deferred",
+                    f"Automatic backup for {session.get('name') or title} queued until the current operation finishes",
                     title_id=title, reason="busy", active=exc.details,
                 )
             else:

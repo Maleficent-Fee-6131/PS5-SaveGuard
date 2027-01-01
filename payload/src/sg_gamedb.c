@@ -1153,7 +1153,7 @@ int sg_gamedb_compat_sync_export_json(sbuf *out) {
     sqlite3_stmt *q = NULL;
     const char *sql =
         "SELECT source_title_id,target_title_id,source_platform,target_platform,tested_game_version,edition,required_dlc,status,tested_at"
-        " FROM save_compatibility WHERE sync_dirty=1 AND user_confirmed=1 AND status IN ('confirmed','incompatible') ORDER BY id LIMIT 200";
+        " FROM save_compatibility WHERE sync_dirty=1 AND user_confirmed=1 AND status IN ('confirmed','incompatible') ORDER BY id LIMIT 50";
     int first = 1;
     if (sqlite3_prepare_v2(db, sql, -1, &q, NULL) == SQLITE_OK && q) {
         while (sqlite3_step(q) == SQLITE_ROW) {

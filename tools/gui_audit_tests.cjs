@@ -522,7 +522,7 @@ test('50 unchanged backup list is not refetched on every short poll', async () =
 });
 
 // ---------- 15 restore plan ----------
-test('15 restore-all preview is immutable, shows new external finds and skips running/unverified; confirm uses same IDs', async () => {
+test('15 restore-all preview is read-only, deduplicates save folders and skips running/unverified; confirm uses same IDs', async () => {
   const d = baseWorldData();
   d.games.push({ title_id: 'PPSA03000', name: 'Running', platform: 'PS5', installed: true, has_save: true, is_game: true, concept_id: 30, running: true, users: [{ user_id: 'u1' }] });
   d.backups = [
@@ -531,11 +531,16 @@ test('15 restore-all preview is immutable, shows new external finds and skips ru
     { ...d.backups[0], backup_id: 'backup_000032', title_id: 'PPSA01717', user_id: 'u2', game_name: 'NFS Unbound', integrity_status: 'verified', payload_available: true, created_at: '2026-01-02T00:00:00Z', destination: 'm2' },
     { ...d.backups[0], backup_id: 'backup_000033', title_id: 'PPSA01716', user_id: 'u1', game_name: 'NFS Unbound US', integrity_status: 'corrupt', payload_available: false, created_at: '2026-01-02T00:00:00Z', destination: 'usb' }
   ];
+  d.backups.push({ ...d.backups[0], backup_id: 'backup_000029', title_id: 'PPSA99999', save_title_id: 'PPSA01717', created_at: '2026-01-01T00:00:00Z' });
   const { app, w } = await makeWorld({ backups: d.backups, games: d.games });
   w.custom.import_backups = async () => { if (!w.backups.some((b) => b.backup_id === 'backup_000040')) w.backups.push({ ...d.backups[0], backup_id: 'backup_000040', title_id: 'PPSA01716', user_id: 'u1', game_name: 'NFS Unbound US', integrity_status: 'verified', payload_available: true, created_at: '2026-01-04T00:00:00Z', destination: 'usb' }); return { imported: 1, backup_ids: ['backup_000040'] }; };
   w.custom.restore_backup = async (p) => ({ operation_id: 'op_' + p.backup_id });
   w.custom.get_progress = async (p) => ({ operation: { operation_id: p.operation_id, state: 'completed', progress_percent: 100 } });
   await app.pressKey('navTab2');
+  await app.pressKey('bkRestoreAll'); await app.flush(60); await app.settle();
+  assert(!w.calls.some(c => c.method === 'import_backups'), 'preview never imports');
+  app.back(); await app.settle();
+  await app.pressKey('bkFindExternal'); await app.flush(60); await app.settle();
   await app.pressKey('bkRestoreAll'); await app.flush(60); await app.settle();
   let t = app.last().text;
   assert(t.includes('Vorschau bereit: 3 Sicherungen') && t.includes('backup_000040') && t.includes('backup_000030') && t.includes('backup_000032'), 'preview lists all selected: ' + t.slice(-800));
@@ -1052,7 +1057,7 @@ test('35/36/37 settings rows, checkbox destinations, save once, keep focus, cust
   const focus = []; env.sg.manager.focus = k => { focus.push(k); return true; };
   await app.pressKey('navTab5'); await app.flush(30); await app.settle();
   let t = app.last().text;
-  assert(t.includes('Ersatzziel') && t.includes('M.2 SSD') && t.includes('nur gespeichert'), 'fallback + notification label');
+  assert(t.includes('Ersatzziel') && t.includes('M.2 SSD') && t.includes('Benachrichtigungen') && !t.includes('nur gespeichert'), 'fallback + live notification preference');
   assert(app.byKey('dest_usb').text.includes('[x]') && app.byKey('dest_m2').text.includes('[ ]') && app.byKey('dest_local').text.includes('[ ]'), 'checkbox states visible: ' + app.byKey('dest_usb').text);
   // single option menu, back closes only menu
   await app.pressKey('rowLanguage'); await app.settle();
