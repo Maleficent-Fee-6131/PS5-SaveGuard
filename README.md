@@ -1,8 +1,8 @@
 # PS5 SaveGuard
 
 > [!IMPORTANT]
-> **Highlights in 0.10.4**
-> - **Complete in-app updates:** Update installs the matching GUI and background agent together, restarts the agent and shows that SaveGuard is updating before the app closes. Automatic completion handles legacy 0.9.x agents without a PID in `/health`, waits 20 seconds before reopening SaveGuard and cannot trigger a relaunch loop.
+> **Highlights in 0.10.5**
+> - **Complete in-app updates:** Update installs the matching GUI and background agent together. Once the new agent is running, a toast asks for 20 seconds; SaveGuard then waits 20 seconds before reopening the GUI. Automatic completion handles legacy 0.9.x agents without a PID in `/health` and cannot trigger a relaunch loop.
 > - **Stability and data safety:** failed rollbacks retain their recovery copies, restore previews are read-only and avoid duplicate save folders, retention protects complete backups when mirrors are missing, automatic backups retry after failures or busy periods, and notifications can be controlled in Settings.
 > - **Automatic save backups** - SaveGuard runs on the console, detects changed saves and backs them up automatically to your **M.2 SSD** or **USB drive** when you close a game or switch games. You can also back up, restore and protect saves manually from the GUI.
 > - **Native Re-Region (Beta)** - the **Re-Region** tab finds installed PS5 games that have saves under a different Title ID and can port supported saves natively on the console, with progress display, safety snapshots, rollback and explicit in-game confirmation.
@@ -145,7 +145,7 @@ Download [the latest installer](https://github.com/Maleficent-Fee-6131/PS5-SaveG
 | Build or test locally | [Build instructions](BUILD.md) · [Tests](tests/) · [Developer handover](HANDOVER.md) |
 | Connect a client | [JSON-RPC reference](API.md) · [GUI integration](GUI_INTEGRATION.md) |
 | Game database, regional matching and sync | [Game database](docs/gamedb.md) · [Compatibility sync](sync/README.md) · [Re-region research](docs/re-region-research.md) · [Native re-region feasibility](docs/native-reregion-feasibility.md) |
-| 0.10.4 release and tests | [Changelog](CHANGELOG.md) · [0.10.2 tests](V0.10.2_TEST.md) · [0.10.1 tests](V0.10.1_TEST.md) · [0.10.0 GUI audit](docs/gui-audit-report.md) · [Functional tests](docs/gui-functional-test.md) · [Destructive tests](docs/gui-destructive-test.md) · [Follow-up checks](docs/gui-zwischenstand.md) |
+| 0.10.5 release and tests | [Changelog](CHANGELOG.md) · [0.10.2 tests](V0.10.2_TEST.md) · [0.10.1 tests](V0.10.1_TEST.md) · [0.10.0 GUI audit](docs/gui-audit-report.md) · [Functional tests](docs/gui-functional-test.md) · [Destructive tests](docs/gui-destructive-test.md) · [Follow-up checks](docs/gui-zwischenstand.md) |
 
 ### Try the interface without a console
 

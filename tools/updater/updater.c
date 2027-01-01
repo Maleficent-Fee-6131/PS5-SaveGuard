@@ -61,13 +61,27 @@
 #define POLL_MS 500
 #define SETTLE_MS 1000
 #define REPLY_MAX (1024 * 1024)
-#define UPDATE_TOAST "Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished."
+#define UPDATE_START_TOAST "SaveGuard Update in progress. This can take up to a minute. Please wait."
+#define UPDATE_REOPEN_TOAST "Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished."
 
 #ifndef UPDATER_HOST_TEST
 // Same PS5 system notification layout as the SaveGuard agent and installer.
 typedef struct { char reserved[45]; char message[3075]; } UpdateNotice;
 extern int sceKernelSendNotificationRequest(int, UpdateNotice*, size_t, int);
 #endif
+
+static void note(const char* format, ...);
+
+static void show_console_notice(const char* text) {
+#ifdef UPDATER_HOST_TEST
+  note("system toast: %s", text);
+#else
+  UpdateNotice notice = {0};
+  snprintf(notice.message, sizeof notice.message, "%s", text);
+  if (sceKernelSendNotificationRequest(0, &notice, sizeof notice, 0) != 0)
+    note("could not show the update notification");
+#endif
+}
 
 #ifdef UPDATER_HOST_TEST
 // tools/test_updater.py runs this on the desktop: the title "runs" while <control>/test-running exists,
@@ -677,14 +691,7 @@ static void roll_back(const Apply* apply, const char* why) {
 
 static int update(void) {
   note("armed for %s", g_title);
-#ifdef UPDATER_HOST_TEST
-  note("system toast: %s", UPDATE_TOAST);
-#else
-  UpdateNotice notice = {0};
-  snprintf(notice.message, sizeof notice.message, "%s", UPDATE_TOAST);
-  if (sceKernelSendNotificationRequest(0, &notice, sizeof notice, 0) != 0)
-    note("could not show the update notification");
-#endif
+  show_console_notice(UPDATE_START_TOAST);
   // 0. The app closes.
   while (title_running(g_title)) {
     char path[1100];
@@ -726,6 +733,8 @@ static int update(void) {
       relaunch_if(&apply);
       return 1;
     }
+    // The new agent is running. Tell the player before waiting to reopen the GUI.
+    show_console_notice(UPDATE_REOPEN_TOAST);
     result("applied", apply.version, "");
     note("update finished; waiting 20 seconds before reopening the app");
     sleep_ms(20000);

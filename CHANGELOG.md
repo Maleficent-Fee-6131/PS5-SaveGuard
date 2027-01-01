@@ -1,5 +1,12 @@
 # Version history
 
+## 0.10.5 - 2027-01-01
+
+### Correct update notification and reopen timing
+- The opening toast before SaveGuard closes says **“SaveGuard Update in progress. This can take up to a minute. Please wait.”**
+- As soon as the installer has started the new agent, the updater shows **“Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished.”** and waits 20 seconds before opening the SaveGuard app again.
+- Includes the 0.10.4 fix for variable-length PS5 process records, so automatic completion from 0.9.1 finds and stops the legacy agent and updates the backend to the same version as the GUI.
+
 ## 0.10.4 - 2027-01-01
 
 ### Legacy agent detection fix

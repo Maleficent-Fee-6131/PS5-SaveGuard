@@ -1,6 +1,14 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.10.4**.
+State: **01.01.2027**, repository/package version **0.10.5**.
+
+## 0.10.5 release status (01.01.2027)
+
+- **Verified locally:** 141 Python tests (140 passed, 1 skipped optional PS5Upload test), GUI A/C 46 audit tests + 37 probes + 48 special cases + 30 additional checks, updater host regression and installer host parser tests.
+- **Artifacts:** GUI `115b4ffd…` (CRC32 `9db327f0`, slack A 631 / C 597 bytes), agent `e3f7abdb…`, installer `085dd81d…`, updater `0d3e24b4…`.
+- **Update behavior:** the initial toast remains before closing. Once the new agent answers with the expected version, the updater shows **“Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished.”**, waits 20 seconds and only then opens the app again. Includes the 0.10.4 variable-record legacy PID lookup and the retry loop guard.
+- **Legacy first hop:** the original v0.9.1 updater itself retries launching the newly swapped image immediately every two seconds; that installed old helper cannot be changed by a release. From 0.10.2 onward the new updater controls the complete update and the 20-second reopen wait.
+- **PS5 test:** final direct v0.9.1 → auto update → v0.10.5 is verified after publication; see [V0.10.5_TEST.md](V0.10.5_TEST.md).
 
 ## 0.10.4 release status (01.01.2027)
 
