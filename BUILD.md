@@ -84,6 +84,8 @@ python -m unittest tests.test_gui_audit -v
 
 The Python test rebuilds the image and runs both variants; expected result is `45 passed, 0 failed`, plus 37 probes, 48 special cases and 30 additional checks per variant. The update helpers are already included in the release image (`/app0/updater.elf`, `/app0/relauncher.elf`) and are not delivered separately.
 
+Every published release text must use [RELEASE_NOTES_TEMPLATE.md](RELEASE_NOTES_TEMPLATE.md): changelog plus **Installation**, **Autoload order** and **Installer purpose**. Never publish the changelog alone.
+
 Build and check release assets (stable names for the auto-updater):
 
 ```powershell
