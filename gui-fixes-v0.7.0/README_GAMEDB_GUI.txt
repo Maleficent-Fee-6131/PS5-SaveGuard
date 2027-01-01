@@ -140,3 +140,8 @@ Third GUI audit round (SaveGuard-Audit-ef2b958c.zip, 30 work points / 48 special
 - Restore-all preview is read-only and deduplicates by save folder and profile; version mismatch warning; notification preference controls system toasts; partial batches have their own status; automatic status uses supported triggers and working destinations; repair available for failed initial copies; compatibility sync batches 50 reports and reports errors.
 - Release artifacts (final): GUI image SHA-256 3ef66f220191314acc71772a0a2c2336d62e19c256f90820bcae49e103ee7a19, CRC32 2e669e56, slack A 3206 / C 3172 bytes; installer 59e9015c3aa51fadb77245aa00f85d47002dafd7d4bbcd47ddb7c4992e8de83d (15,074,768 B); agent 2643fad7a2607824e05d8d881dc051afe78e7d66b9d04efef64141bfdf67f20e (5,140,680 B).
 - The final installer was live-tested on the PS5 via autoload: it confirmed image release, installed the final GUI and restarted the agent. The earlier hot-transfer freeze was not reproduced during this test. See V0.10.1_TEST.md.
+
+
+0.10.2 release (01.01.2027):
+- In-app updates now download the release installer instead of only the GUI image. The updater shows a system toast while SaveGuard is still closing, stops the old agent, runs the installer, waits for the matching agent version and relaunches the app. Older mismatched GUI/agent installations complete automatically through the installer.
+- Release artifacts (final): GUI image SHA-256 134e55cb2968226977874b17ccef9962f42830389f9560439ec7a056ef75b2ea, CRC32 7caec1b9, slack A 774 / C 740 bytes; installer 2f2b4bf3c7376dd1f74347274ddd4580d5069465c456592c7f798474d1d4d8a7 (15,074,720 B); agent 414972f24f10b4a91ace1fb89b24fbcdffad7fb4f8a4d719d96580cf81a54393 (5,140,680 B).

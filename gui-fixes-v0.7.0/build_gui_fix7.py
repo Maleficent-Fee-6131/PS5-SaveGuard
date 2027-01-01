@@ -1119,9 +1119,21 @@ const [reSel, setReSel] = (0, import_react24.useState)(null);
 const [reChecks, setReChecks] = (0, import_react24.useState)({});
 const [reRetryTick, setReRetryTick] = (0, import_react24.useState)(0);
 const reChecksRef = (0, import_react24.useRef)(reChecks); reChecksRef.current = reChecks;
-const emptyUpdate = () => ({ status: "idle", latest: null, changelog: "", lastCheck: null, percent: 0, error: "", installStateSaved: true, installStateError: "" });
+const emptyUpdate = () => ({ status: "idle", latest: null, changelog: "", lastCheck: null, percent: 0, error: "", installStateSaved: true, installStateError: "", installer_url: "", installer_size: 0, installer_sha256: "", installer_sums_url: "" });
+const fullUpdateAsset = (payload, version) => {
+const list = Array.isArray(payload) ? payload : [payload];
+const release = list.find((r) => r && !r.draft && !r.prerelease && normVer(String(r.tag_name || "")) === normVer(String(version || "")));
+if (!release || !Array.isArray(release.assets)) return null;
+const asset = release.assets.find((a) => a && String(a.name || "").toLowerCase() === "saveguard_installer.elf");
+if (!asset || !/^https?:\/\/[^\s]+$/.test(String(asset.browser_download_url || ""))) return null;
+const size = Number(asset.size), digest = String(asset.digest || "").trim().toLowerCase();
+const sums = release.assets.find((a) => a && String(a.name || "").toLowerCase() === "sha256sums.txt");
+return { url: String(asset.browser_download_url), size: Number.isFinite(size) && size > 0 ? size : 0, sha256: /^sha256:[0-9a-f]{64}$/.test(digest) ? digest.slice(7) : "", sums_url: sums && /^https?:\/\/[^\s]+$/.test(String(sums.browser_download_url || "")) ? String(sums.browser_download_url) : "" };
+};
 const [upd, setUpd] = (0, import_react24.useState)(emptyUpdate);
 const updRef = (0, import_react24.useRef)(upd); updRef.current = upd;
+const mismatchCheckedRef = (0, import_react24.useRef)("");
+const autoCompleteRef = (0, import_react24.useRef)("");
 const [connection, setConnection] = (0, import_react24.useState)({ base: defaultBase, token: "" });
 const [logSel, setLogSel] = (0, import_react24.useState)(null);
 const [logPending, setLogPending] = (0, import_react24.useState)([]);
@@ -1761,8 +1773,12 @@ try { payload = JSON.parse(res.body); } catch (e) { throw new Error(t("Ungültig
 const m = parseManifest(payload);
 if (!m) throw new Error(t("Ungültige Update-Quelle"));
 if (!mounted.current || ep !== connectionRevision.current) return;
-const now = Date.now(), status = verCmp(m.latest, APP_VERSION) > 0 ? "available" : keepInstalled ? "installed" : "uptodate";
-setSafe(() => setUpd((u) => ({ ...u, status, latest: m.latest, changelog: m.changelog, lastCheck: now, download_url: m.download_url, sha256: m.sha256, size: m.size, sums_url: m.sums_url, percent: 0, error: "" })));
+const full = fullUpdateAsset(payload, m.latest);
+const backendVer = normVer(String(data.status?.service?.backend_version || ""));
+const mismatch = !!backendVer && backendVer !== APP_VERSION;
+const fullAvailable = !!(full && full.url && full.size > 0);
+const now = Date.now(), status = verCmp(m.latest, APP_VERSION) > 0 ? "available" : (mismatch && fullAvailable && verCmp(m.latest, APP_VERSION) >= 0 ? "available" : keepInstalled ? "installed" : "uptodate");
+setSafe(() => setUpd((u) => ({ ...u, status, latest: m.latest, changelog: m.changelog, lastCheck: now, download_url: m.download_url, sha256: m.sha256, size: m.size, sums_url: m.sums_url, installer_url: full ? full.url : "", installer_size: full ? full.size : 0, installer_sha256: full ? full.sha256 : "", installer_sums_url: full ? full.sums_url : "", percent: 0, error: "" })));
 if (auto !== true) setMessage(t(status === "available" ? UPD_TEXT.available : status === "installed" ? UPD_TEXT.installed : UPD_TEXT.uptodate));
 let offer = false;
 try { offer = FileSystem.exists(UPD_OFFER); } catch (e) {}
@@ -1788,7 +1804,10 @@ if (auto !== true) focusAfterRef.current = { keys: ["updCheck"] };
 const runUpdate = async () => {
 const info = updRef.current;
 if (updBusy.current) return;
-if (!info || info.status !== "available" || !info.download_url || !semver(info.latest) || verCmp(info.latest, APP_VERSION) <= 0) { setMessage(t("Kein Update verfügbar.")); return; }
+const backendMismatch = !!normVer(String(data.status?.service?.backend_version || "")) && normVer(String(data.status?.service?.backend_version || "")) !== APP_VERSION;
+const fullMode = !!(info && info.installer_url) && !!info && semver(info.latest) && (verCmp(info.latest, APP_VERSION) > 0 || backendMismatch);
+const newer = !!(info && semver(info.latest) && verCmp(info.latest, APP_VERSION) > 0);
+if (!info || info.status !== "available" || !semver(info.latest) || (!newer && !fullMode) || (!fullMode && !info.download_url)) { setMessage(t("Kein Update verfügbar.")); return; }
 if (mutation.current || operation.current || batch || data.status?.active_operation || busy) { setMessage(t("Bitte kurz warten, ein Vorgang läuft")); return; }
 const ep = connectionRevision.current;
 updBusy.current = true;
@@ -1796,26 +1815,31 @@ let armed = false;
 const phase = (status, percent) => setSafe(() => setUpd((u) => ({ ...u, status, percent: percent == null ? u.percent : percent, error: "" })));
 try {
 phase("checking", 0); setMessage(t(UPD_TEXT.checking));
-let sha = /^[0-9a-f]{64}$/.test(info.sha256 || "") ? info.sha256 : "";
-if (!sha && info.sums_url) {
+const version = normVer(info.latest);
+const assetName = fullMode ? "saveguard_installer.elf" : UPD_ASSET;
+let sha = fullMode && /^[0-9a-f]{64}$/.test(info.installer_sha256 || "") ? info.installer_sha256 : (!fullMode && /^[0-9a-f]{64}$/.test(info.sha256 || "") ? info.sha256 : "");
+const sumsUrl = fullMode ? (info.installer_sums_url || info.sums_url) : info.sums_url;
+if (!sha && sumsUrl) {
 let sr;
-try { sr = await httpGet(info.sums_url, 512 * 1024, 8000); } catch (e) { throw Object.assign(new Error("offline"), { offline: true }); }
+try { sr = await httpGet(sumsUrl, 512 * 1024, 8000); } catch (e) { throw Object.assign(new Error("offline"), { offline: true }); }
 if (!(sr.status >= 200 && sr.status < 300)) throw new Error("Prüfsummen-HTTP " + sr.status);
-sha = parseSums(sr.body, UPD_ASSET);
+sha = parseSums(sr.body, assetName);
 }
 if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error(t("Prüfsumme nicht verfügbar"));
-const size = Number(info.size);
+const size = Number(fullMode ? info.installer_size : info.size);
 if (!(size > 0)) throw new Error(t("Dateigröße nicht verfügbar"));
-const version = normVer(info.latest);
-let target = "";
+try { FileSystem.mkdir(UPD_DIR, { recursive: true }); } catch (e) {}
+let target = "", staged = "";
+if (fullMode) staged = UPD_DIR + "/saveguard_installer.elf";
+else {
 try { target = await findInstalledImage(); } catch (e) { throw new Error(t("Installationspfad nicht gefunden") + ": " + (e && e.message ? e.message : e)); }
 if (!target) throw new Error(t("Installationspfad nicht gefunden"));
-const staged = target.replace(/\.exfat$/i, "") + ".update.stage";
+staged = target.replace(/\.exfat$/i, "") + ".update.stage";
 if (/\.exfat$/i.test(staged)) throw new Error(t("Ungültiger Bereitstellungspfad"));
-try { FileSystem.mkdir(UPD_DIR, { recursive: true }); } catch (e) {}
+}
 for (const p of [UPD_DIR + "/apply.txt", UPD_DIR + "/apply.txt.tmp", UPD_DIR + "/pending.txt", UPD_DIR + "/applied.txt", UPD_DIR + "/result.txt", staged, staged + ".part", staged + ".resume", staged + ".complete"]) { try { FileSystem.remove(p); } catch (e) {} }
 phase("downloading", 0); setMessage(t("Update wird heruntergeladen … {0} %", 0));
-const taskId = host().network.download(info.download_url, staged, { sha256: sha, expectedBytes: size, rejectHtml: true, resume: false, connections: 8 });
+const taskId = host().network.download(fullMode ? info.installer_url : info.download_url, staged, { sha256: sha, expectedBytes: size, rejectHtml: true, resume: false, connections: 8 });
 const task = networkTask(taskId, "Downloads.enqueue", staged);
 let lastPct = -1;
 const unsub = task.subscribe((s) => {
@@ -1829,12 +1853,14 @@ const st = FileSystem.stat(staged);
 if (!st || Number(st.size) !== size) throw new Error(t("Größe der heruntergeladenen Datei stimmt nicht"));
 phase("verifying", 100); setMessage(t(UPD_TEXT.verifying));
 await new Promise((r) => setTimeout(r, 400));
-const applyText = ["UPD1", "version=" + version, "target=" + target, "staged=" + staged, "size=" + size, "relaunch=1"].join("\n") + "\n";
+const applyText = (fullMode ? ["UPD2", "version=" + version, "installer=" + staged, "installer_size=" + size, "relaunch=1"] : ["UPD1", "version=" + version, "target=" + target, "staged=" + staged, "size=" + size, "relaunch=1"]).join("\n") + "\n";
 FileSystem.writeFile(UPD_DIR + "/apply.txt.tmp", applyText, { sync: true });
 try { FileSystem.remove(UPD_DIR + "/apply.txt"); } catch (e) {}
 FileSystem.rename(UPD_DIR + "/apply.txt.tmp", UPD_DIR + "/apply.txt");
+if (!fullMode) {
 FileSystem.writeFile(UPD_DIR + "/pending.txt", version + "\n", { sync: true });
 FileSystem.writeFile(UPD_DIR + "/applied.txt", sha + "\n" + size + "\n", { sync: true });
+}
 phase("installing", 100); setMessage(t(UPD_TEXT.installing));
 await new Promise((r) => setTimeout(r, 300));
 let res;
@@ -1864,6 +1890,25 @@ checkUpdate(true);
 }, 400);
 return () => clearTimeout(timer);
 }, [!!data.config, data.config?.update_url]);
+(0, import_react24.useEffect)(() => {
+const bv = normVer(String(data.status?.service?.backend_version || ""));
+if (!online || !data.config || !bv || bv === APP_VERSION || updBusy.current) return;
+const key = APP_VERSION + "/" + bv + "/" + (((data.config || {}).update_url || "").trim() || UPD_DEFAULT_URL);
+if (mismatchCheckedRef.current === key) return;
+mismatchCheckedRef.current = key;
+const timer = setTimeout(() => { if (!updBusy.current) checkUpdate(true); }, 500);
+return () => clearTimeout(timer);
+}, [online, !!data.config, data.config?.update_url, data.status?.service?.backend_version]);
+(0, import_react24.useEffect)(() => {
+if (!online || upd.status !== "available" || !upd.installer_url) return;
+const bv = normVer(String(data.status?.service?.backend_version || ""));
+if (!bv || bv === APP_VERSION || normVer(upd.latest) !== APP_VERSION) return;
+if (updBusy.current || confirm || port || busy || batch || mutation.current || planBusy || settingsMenu || settingsPanel || customEdit || configBusy || data.status?.active_operation) return;
+const key = APP_VERSION + "/" + bv;
+if (autoCompleteRef.current === key) return;
+autoCompleteRef.current = key;
+runUpdate();
+}, [online, upd.status, upd.latest, upd.installer_url, data.status?.service?.backend_version, confirm, port, busy, batch, planBusy, settingsMenu, settingsPanel, customEdit, configBusy, data.status?.active_operation]);
 (0, import_react24.useEffect)(() => {
 const off = pendingOfferRef.current;
 if (online && data.games && pendingPorts(lastPort).some(x => !fbOffered.current.includes(portKey(x)))) return;

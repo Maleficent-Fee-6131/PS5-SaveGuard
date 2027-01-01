@@ -47,11 +47,11 @@ class GuiAuditTests(unittest.TestCase):
 
     def test_variant_a_1080p(self):
         out = self._run('A')
-        self.assertIn('RESULT 45 passed, 0 failed', out)
+        self.assertIn('RESULT 46 passed, 0 failed', out)
 
     def test_variant_c_4k(self):
         out = self._run('C')
-        self.assertIn('RESULT 45 passed, 0 failed', out)
+        self.assertIn('RESULT 46 passed, 0 failed', out)
 
     def _run_extra(self, variant):
         import re

@@ -644,7 +644,10 @@ int main(void) {
     if (embedded_newer) note("installed version %s is older than installer %s: upgrading embedded assets", manifest.version, SG_INSTALLER_VERSION);
     char agent_expected[65];
     read_agent_expected(agent_expected);
-    if (embedded_newer && is_hex64(SG_EMBEDDED_AGENT_SHA256)) snprintf(agent_expected, sizeof agent_expected, "%s", SG_EMBEDDED_AGENT_SHA256);
+    int same_version = manifest.ok && !strcmp(SG_INSTALLER_VERSION, manifest.version);
+    // At the same version the installer's own agent is authoritative. A GUI-only legacy
+    // update can leave a valid old agent beside the newer image and a matching manifest.
+    if ((embedded_newer || same_version) && is_hex64(SG_EMBEDDED_AGENT_SHA256)) snprintf(agent_expected, sizeof agent_expected, "%s", SG_EMBEDDED_AGENT_SHA256);
 
     // ---- validate the installed image ------------------------------------------
     int exfat_ok = 0;

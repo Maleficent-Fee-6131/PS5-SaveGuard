@@ -1,6 +1,13 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.10.1**.
+State: **01.01.2027**, repository/package version **0.10.2**.
+
+## 0.10.2 release status (01.01.2027)
+
+- **Verified offline:** 141 Python tests (140 passed, 1 skipped optional legacy PS5Upload live test), GUI A/C 46 audit tests + 37 probes + 48 special cases + 30 additional checks, Worker tests, installer host tests and `verify_examples.py`.
+- **Artifacts:** GUI `134e55cb…` (CRC32 `7caec1b9`, slack A 774 / C 740 bytes), agent `414972f2…`, installer `2f2b4bf3…`, updater `2678115b…`.
+- **Update fix:** the app now downloads the release installer, shows the update toast before closing, stops the old agent, runs the installer through the ELF loader, waits for the matching agent version and relaunches. A GUI/agent mismatch after an older updater is completed automatically. Image-only fallback remains for simple update manifests without an installer asset.
+- **Tests:** host test of the updater covers the toast, stopping the old agent, sending the installer bytes, waiting for the new agent and relaunching. GUI variants cover automatic mismatch completion and installer staging. Live validation of a real GitHub update from 0.9.1 is performed after publication; see [V0.10.2_TEST.md](V0.10.2_TEST.md).
 
 ## 0.10.1 release status (01.01.2027)
 

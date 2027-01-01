@@ -1,5 +1,13 @@
 # Version history
 
+## 0.10.2 - 2027-01-01
+
+### Complete in-app updates
+- In-app updates now download the release's `saveguard_installer.elf` and let it update the GUI image and background agent together. The updater shows **“SaveGuard Update in progress. This can take up to a minute. Please wait.”** before SaveGuard closes.
+- The updater stops the previous agent, starts the release installer through the ELF loader, waits for the matching agent version and opens SaveGuard again. This also covers older agents without the restart endpoint.
+- If an automatic update from an older version leaves the GUI newer than the agent, the new GUI detects the mismatch and automatically completes the update through the full installer.
+- The image-only update path remains as a fallback for simple update manifests that do not provide an installer asset.
+
 ## 0.10.1 - 2027-01-01
 
 ### Backup and restore safety

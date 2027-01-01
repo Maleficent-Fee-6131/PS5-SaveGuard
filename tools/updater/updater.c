@@ -6,12 +6,17 @@
 // runs after it closes. Like relauncher.elf, the engine sends this program to the payload loader
 // (127.0.0.1:9021) and it outlives the app (SelfUpdate.arm in runtime/js/native.js).
 //
-// Request lines: "UPD1", the title ID, the control directory. Answers "ready" once the request is read,
+// UPD2 requests run the verified release installer after the app closes: the installer updates GUI and
+// background agent together. Old UPD1 image-only requests remain supported for rollback/recovery.
+// Request lines: "UPD1" or "UPD2", the title ID, the control directory. Answers "ready" once the request is read,
 // or "armed" when another updater already waits (one listens on 127.0.0.1:UPDATER_LOCK_PORT); nothing after.
 //
 // Once the title has closed, it reads <control>/apply.txt, which the app wrote:
 //   UPD1, then version=, target= (the installed .exfat), staged= (the checked new image, on the same
 //   filesystem), size= (its bytes) and relaunch= (1: open the app again now; 0: the gamer opens it).
+//   UPD2, then version=, installer= (the verified full release installer under the control directory),
+//   installer_size= (its bytes) and relaunch=. The updater stops the old agent, starts the installer via
+//   the ELF loader, waits for the expected agent version, and opens the app again.
 // Then:
 //   1. It waits until ShadowMount+ (127.0.0.1:10101) has released the image (it does when a game closes),
 //      asking it to unmount the title if it keeps it; an image still mounted, or no answer, changes nothing.
@@ -41,6 +46,8 @@
 
 #define LOCK_PORT 34199
 #define SHADOWMOUNT_PORT 10101
+#define AGENT_PORT 8799
+#define ELF_LOADER_PORT 9021
 // How long ShadowMount+ may take to release the image once the title closed, then after an unmount.
 #define RELEASE_WAIT_MS 30000
 #define UNMOUNT_WAIT_MS 15000
@@ -50,6 +57,13 @@
 #define POLL_MS 500
 #define SETTLE_MS 1000
 #define REPLY_MAX (1024 * 1024)
+#define UPDATE_TOAST "SaveGuard Update in progress. This can take up to a minute. Please wait."
+
+#ifndef UPDATER_HOST_TEST
+// Same PS5 system notification layout as the SaveGuard agent and installer.
+typedef struct { char reserved[45]; char message[3075]; } UpdateNotice;
+extern int sceKernelSendNotificationRequest(int, UpdateNotice*, size_t, int);
+#endif
 
 #ifdef UPDATER_HOST_TEST
 // tools/test_updater.py runs this on the desktop: the title "runs" while <control>/test-running exists,
@@ -63,6 +77,8 @@ static int env_int(const char* name, int fallback) {
 static int scaled(int ms) { return ms / env_int("UPDATER_TIME_SCALE", 1) + 1; }
 static int lock_port(void) { return env_int("UPDATER_LOCK_PORT", LOCK_PORT); }
 static int shadowmount_port(void) { return env_int("UPDATER_SM_PORT", SHADOWMOUNT_PORT); }
+static int agent_port(void) { return env_int("UPDATER_AGENT_PORT", AGENT_PORT); }
+static int loader_port(void) { return env_int("UPDATER_LOADER_PORT", ELF_LOADER_PORT); }
 static int test_path(char* out, size_t size, const char* name) {
   return snprintf(out, size, "%s/%s", g_control_for_test, name) < (int)size;
 }
@@ -100,6 +116,8 @@ int sceLncUtilLaunchApp(const char* title_id, const char** argv, LncAppParam* pa
 static int scaled(int ms) { return ms; }
 static int lock_port(void) { return LOCK_PORT; }
 static int shadowmount_port(void) { return SHADOWMOUNT_PORT; }
+static int agent_port(void) { return AGENT_PORT; }
+static int loader_port(void) { return ELF_LOADER_PORT; }
 static int title_running(const char* title) { return sceLncUtilGetAppId(title) >= 0; }
 static int launch_title(const char* title) {
   sceUserServiceInitialize(NULL);
@@ -343,9 +361,162 @@ static const char* wait_released(const char* image) {
 
 typedef struct {
   char version[64], target[1024], staged[1024], previous[1100];
-  long long size;
-  int relaunch;
+  char installer[1024];
+  long long size, installer_size;
+  int relaunch, installer_mode;
 } Apply;
+
+static int connect_local(int port, int timeout_ms, int receive_ms) {
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) return -1;
+  struct timeval timeout = {timeout_ms / 1000, (timeout_ms % 1000) * 1000};
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+  struct timeval receive = {receive_ms / 1000, (receive_ms % 1000) * 1000};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receive, sizeof receive);
+  struct sockaddr_in address;
+  memset(&address, 0, sizeof address);
+  address.sin_family = AF_INET;
+  address.sin_port = htons((uint16_t)port);
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (connect(fd, (struct sockaddr*)&address, sizeof address) != 0) { close(fd); return -1; }
+  return fd;
+}
+
+static int send_all(int fd, const void* data, size_t length) {
+  const char* at = data;
+  while (length) {
+    ssize_t sent = send(fd, at, length, 0);
+    if (sent <= 0) return -1;
+    at += sent;
+    length -= (size_t)sent;
+  }
+  return 0;
+}
+
+// Reads GET /health from SaveGuard's loopback API. Returns 1 and the version/pid when reachable.
+static int health_info(char version[64], int* pid) {
+  if (version) version[0] = 0;
+  if (pid) *pid = -1;
+  int fd = connect_local(agent_port(), 1500, 2500);
+  if (fd < 0) return 0;
+  const char* request = "GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+  if (send_all(fd, request, strlen(request)) != 0) { close(fd); return 0; }
+  char buffer[4096];
+  size_t used = 0;
+  for (;;) {
+    ssize_t got = recv(fd, buffer + used, sizeof buffer - 1 - used, 0);
+    if (got <= 0) break;
+    used += (size_t)got;
+    buffer[used] = 0;
+    if (strstr(buffer, "\"time\":") || used >= sizeof buffer - 1) break;
+  }
+  close(fd);
+  buffer[used] = 0;
+  if (!strstr(buffer, "\"ok\":true")) return 0;
+  const char* body = strstr(buffer, "\r\n\r\n");
+  body = body ? body + 4 : buffer;
+  if (version) {
+    const char* key = strstr(body, "\"version\"");
+    const char* colon = key ? strchr(key, ':') : NULL;
+    const char* quote = colon ? strchr(colon, '"') : NULL;
+    if (quote) {
+      const char* end = strchr(quote + 1, '"');
+      if (end && (size_t)(end - quote - 1) < 64) {
+        memcpy(version, quote + 1, (size_t)(end - quote - 1));
+        version[end - quote - 1] = 0;
+      }
+    }
+  }
+  if (pid) {
+    const char* key = strstr(body, "\"pid\"");
+    const char* colon = key ? strchr(key, ':') : NULL;
+    if (colon) {
+      long value = strtol(colon + 1, NULL, 10);
+      if (value > 0 && value <= 0x7fffffffL) *pid = (int)value;
+    }
+  }
+  return 1;
+}
+
+// Asks an agent that supports the loopback-only restart endpoint to exit cleanly.
+static int request_agent_restart(void) {
+  int fd = connect_local(agent_port(), 1500, 2000);
+  if (fd < 0) return 0;
+  const char* request = "POST /agent/restart HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  if (send_all(fd, request, strlen(request)) != 0) { close(fd); return 0; }
+  char buffer[512];
+  size_t used = 0;
+  for (;;) {
+    ssize_t got = recv(fd, buffer + used, sizeof buffer - 1 - used, 0);
+    if (got <= 0) break;
+    used += (size_t)got;
+    buffer[used] = 0;
+    if (used >= sizeof buffer - 1) break;
+  }
+  close(fd);
+  buffer[used] = 0;
+  int code = 0;
+  return sscanf(buffer, "HTTP/%*s %d", &code) == 1 && code == 200 && strstr(buffer, "\"restarting\":true");
+}
+
+// Ensures no old agent owns the service port before the installer starts the new one.
+static const char* stop_old_agent(void) {
+  char version[64];
+  int pid = -1;
+  if (!health_info(version, &pid)) return NULL; // nothing running: the installer may start the agent
+  note("stopping running agent %s (pid %d) for the installer", version, pid);
+  if (request_agent_restart()) {
+    for (int waited = 0; waited < 10000; waited += POLL_MS) {
+      if (!health_info(NULL, NULL)) return NULL;
+      sleep_ms(POLL_MS);
+    }
+  }
+  // Agents before 0.10.0 have no restart endpoint. They are local payloads of this app;
+  // stop that exact PID so the installer can start the matching agent.
+  if (pid <= 0) return "the running agent does not support restart and its pid is unknown";
+  note("agent has no restart endpoint; stopping pid %d", pid);
+  if (kill(pid, SIGTERM) != 0) return "the running old agent could not be stopped";
+  for (int waited = 0; waited < 5000; waited += POLL_MS) {
+    if (!health_info(NULL, NULL)) return NULL;
+    sleep_ms(POLL_MS);
+  }
+  note("old agent did not exit after SIGTERM; sending SIGKILL");
+  if (kill(pid, SIGKILL) != 0) return "the running old agent could not be stopped";
+  for (int waited = 0; waited < 5000; waited += POLL_MS) {
+    if (!health_info(NULL, NULL)) return NULL;
+    sleep_ms(POLL_MS);
+  }
+  return "the running old agent is still answering";
+}
+
+static int send_elf_to_loader(const char* path) {
+  int file = open(path, O_RDONLY);
+  if (file < 0) return -1;
+  int fd = connect_local(loader_port(), 5000, 2000);
+  if (fd < 0) { close(file); return -1; }
+  char buffer[65536];
+  int ok = 1;
+  for (;;) {
+    ssize_t got = read(file, buffer, sizeof buffer);
+    if (got == 0) break;
+    if (got < 0 || send_all(fd, buffer, (size_t)got) != 0) { ok = 0; break; }
+  }
+  close(file);
+  shutdown(fd, SHUT_WR);
+  char reply[64];
+  (void)recv(fd, reply, sizeof reply, 0);
+  close(fd);
+  return ok ? 0 : -1;
+}
+
+static int wait_agent_version(const char* version) {
+  for (int waited = 0; waited < 120000; waited += POLL_MS) {
+    char current[64];
+    if (health_info(current, NULL) && !strcmp(current, version)) return 1;
+    sleep_ms(POLL_MS);
+  }
+  return 0;
+}
 
 static int value_of(const char* line, const char* key, char* out, size_t size) {
   size_t length = strlen(key);
@@ -361,19 +532,32 @@ static int read_apply(Apply* apply) {
   if (fd < 0) return errno == ENOENT ? 0 : -1;
   memset(apply, 0, sizeof *apply);
   apply->size = -1;
-  char line[1100], number[32] = "", relaunch[8] = "";
-  int ok = read_line(fd, line, sizeof line) && !strcmp(line, "UPD1");
+  apply->installer_size = -1;
+  char line[1100], number[32] = "", installer_number[32] = "", relaunch[8] = "";
+  int first = read_line(fd, line, sizeof line);
+  int ok = first && (!strcmp(line, "UPD1") || !strcmp(line, "UPD2"));
+  apply->installer_mode = ok && !strcmp(line, "UPD2");
   while (ok && read_line(fd, line, sizeof line)) {
     value_of(line, "version", apply->version, sizeof apply->version);
     value_of(line, "target", apply->target, sizeof apply->target);
     value_of(line, "staged", apply->staged, sizeof apply->staged);
     value_of(line, "size", number, sizeof number);
+    value_of(line, "installer", apply->installer, sizeof apply->installer);
+    value_of(line, "installer_size", installer_number, sizeof installer_number);
     value_of(line, "relaunch", relaunch, sizeof relaunch);
   }
   close(fd);
   if (!ok) return -1;
   apply->size = *number ? atoll(number) : -1;
+  apply->installer_size = *installer_number ? atoll(installer_number) : -1;
   apply->relaunch = !strcmp(relaunch, "1");
+  if (apply->installer_mode) {
+    // Full update: the downloaded official installer replaces GUI and agent together.
+    if (!*apply->version || !valid_path(apply->installer) || !ends_with(apply->installer, ".elf") ||
+        apply->installer_size <= 0 || strncmp(apply->installer, g_control, strlen(g_control)) ||
+        apply->installer[strlen(g_control)] != '/') return -1;
+    return 1;
+  }
   snprintf(apply->previous, sizeof apply->previous, "%s.previous", apply->target);
   return *apply->version && valid_path(apply->target) && valid_path(apply->staged) && apply->size > 0 &&
          ends_with(apply->target, ".exfat") && !ends_with(apply->staged, ".exfat") ? 1 : -1;
@@ -448,6 +632,14 @@ static void roll_back(const Apply* apply, const char* why) {
 
 static int update(void) {
   note("armed for %s", g_title);
+#ifdef UPDATER_HOST_TEST
+  note("system toast: %s", UPDATE_TOAST);
+#else
+  UpdateNotice notice = {0};
+  snprintf(notice.message, sizeof notice.message, "%s", UPDATE_TOAST);
+  if (sceKernelSendNotificationRequest(0, &notice, sizeof notice, 0) != 0)
+    note("could not show the update notification");
+#endif
   // 0. The app closes.
   while (title_running(g_title)) {
     char path[1100];
@@ -468,6 +660,30 @@ static int update(void) {
   if (request < 0) {
     result("refused", "", "apply.txt is not a request this updater understands");
     return 1;
+  }
+  if (apply.installer_mode) {
+    struct stat installer;
+    const char* problem = NULL;
+    if (stat(apply.installer, &installer) != 0 || !S_ISREG(installer.st_mode) ||
+        (long long)installer.st_size != apply.installer_size)
+      problem = "the staged installer is missing or has the wrong size";
+    note("full update %s with installer %s", apply.version, apply.installer);
+    if (!problem) problem = stop_old_agent();
+    if (!problem && send_elf_to_loader(apply.installer) != 0)
+      problem = "the installer could not be sent to the ELF loader";
+    if (!problem) {
+      unlink(apply.installer);
+      if (!wait_agent_version(apply.version))
+        problem = "the installer did not start the expected agent version";
+    }
+    if (problem) {
+      result("failed", apply.version, problem);
+      relaunch_if(&apply);
+      return 1;
+    }
+    result("applied", apply.version, "");
+    relaunch_if(&apply);
+    return 0;
   }
   note("applying %s: %s -> %s", apply.version, apply.staged, apply.target);
   const char* problem = unusable(&apply);
@@ -534,7 +750,7 @@ int main(void) {
   // The app's end of the connection goes away with it.
   signal(SIGPIPE, SIG_IGN);
   char magic[8];
-  if (!read_line(STDIN_FILENO, magic, sizeof magic) || strcmp(magic, "UPD1") ||
+  if (!read_line(STDIN_FILENO, magic, sizeof magic) || (strcmp(magic, "UPD1") && strcmp(magic, "UPD2")) ||
       !read_line(STDIN_FILENO, g_title, sizeof g_title) || !valid_title(g_title) ||
       !read_line(STDIN_FILENO, g_control, sizeof g_control) || !valid_path(g_control))
     return 1;

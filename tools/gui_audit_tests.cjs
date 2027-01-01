@@ -1346,6 +1346,28 @@ test('28/29/50/55 grouping scales, unchanged groups reuse cache, no debug file w
   log('    (bench: grouping 1000 games ' + ms + 'ms, world with 450 games load/render ' + ms2 + 'ms, groups ' + groups.length + ')');
 });
 
+test('auto-update completes mismatched agent through installer and stages a full update', async () => {
+  const body = 'x'.repeat(1234); let armDir = '';
+  const release = { tag_name: APP_VERSION, draft: false, prerelease: false, body: 'notes', assets: [
+    { name: 'saveguard_installer.elf', size: 1234, digest: 'sha256:' + 'b'.repeat(64), browser_download_url: 'https://example.test/saveguard_installer.elf' },
+    { name: 'PS5-SaveGuard.exfat', size: 99, digest: 'sha256:' + 'c'.repeat(64), browser_download_url: 'https://example.test/PS5-SaveGuard.exfat' }
+  ] };
+  const status = baseWorldData().status; status.service.backend_version = '0.9.1';
+  const y = await makeWorld({ status, setup: (env) => {
+    const net = env.sandbox.__ps5ReactNative.network; let next = 1; const snaps = new Map();
+    net.request = () => { const id = next++; const txt = JSON.stringify(release); snaps.set(id, { id, state: 'completed', status: 200, body: txt, total: txt.length, received: txt.length, written: txt.length, bytesPerSecond: 1, connections: 1, retries: 0, bufferedBytes: 0 }); return id; };
+    net.download = (url, dest, opts) => { if (!url.includes('saveguard_installer.elf') || opts.expectedBytes !== 1234 || opts.sha256 !== 'b'.repeat(64)) throw new Error('wrong full update download'); env.files.set(dest, body); const id = next++; snaps.set(id, { id, state: 'completed', status: 200, total: 1234, received: 1234, written: 1234, bytesPerSecond: 1, connections: 1, retries: 0, bufferedBytes: 0 }); return id; };
+    net.poll = () => [...snaps.values()]; net.cancel = () => {};
+    env.sandbox.__ps5ReactNative.update = { arm: (dir) => { armDir = dir; return true; } };
+  } });
+  for (let i = 0; i < 12 && !armDir; i++) { y.env.tick(); await y.app.flush(30); }
+  assert(armDir === '/data/PS5SaveGuard/update', 'installer updater armed: ' + armDir);
+  const apply = y.env.files.get('/data/PS5SaveGuard/update/apply.txt') || '';
+  assert(apply.startsWith('UPD2\n') && apply.includes('installer=/data/PS5SaveGuard/update/saveguard_installer.elf\ninstaller_size=1234') && apply.includes('relaunch=1'), apply);
+  assert(y.env.files.get('/data/PS5SaveGuard/update/saveguard_installer.elf') === body, 'installer staged');
+  assert(!y.env.files.has('/data/PS5SaveGuard/update/pending.txt'), 'installer owns manifest update');
+});
+
 (async () => {
   for (const t of tests) {
     try { await t.fn(); passed++; log('PASS ' + t.name); }

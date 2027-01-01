@@ -601,20 +601,22 @@ The update check is not a backend RPC, but an HTTP(S) GET of the GUI to `config.
 
 ```json
 {
-  "tag_name": "v0.10.1",
+  "tag_name": "v0.10.2",
   "draft": false,
   "prerelease": false,
   "body": "Changes …",
   "assets": [
     {"name": "PS5-SaveGuard.exfat", "size": 67108864, "digest": "sha256:<64 hex>",
-     "browser_download_url": "https://github.com/…/releases/download/v0.10.1/PS5-SaveGuard.exfat"},
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.2/PS5-SaveGuard.exfat"},
+    {"name": "saveguard_installer.elf", "size": 15074720, "digest": "sha256:<64 hex>",
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.2/saveguard_installer.elf"},
     {"name": "SHA256SUMS.txt", "size": 300,
-     "browser_download_url": "https://github.com/…/releases/download/v0.10.1/SHA256SUMS.txt"}
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.2/SHA256SUMS.txt"}
   ]
 }
 ```
 
-The GUI also accepts a release list (chooses the highest stable release) and continues to use the simple manifest `{"version","download_url","sha256","changelog","size"}` for local tests. Drafts/prereleases are ignored. Asset selection: `PS5-SaveGuard.exfat` (download URL) and optional `SHA256SUMS.txt`; the checksum comes from `asset.digest` (`sha256:…`) or, if not available, from the downloaded `SHA256SUMS.txt`
+The GUI also accepts a release list (chooses the highest stable release) and continues to use the simple manifest `{"version","download_url","sha256","changelog","size"}` for local tests. Drafts/prereleases are ignored. Asset selection: `saveguard_installer.elf` (full update), fallback `PS5-SaveGuard.exfat` (image-only for simple manifests), and optional `SHA256SUMS.txt`; the checksum comes from `asset.digest` (`sha256:…`) or, if not available, from the downloaded `SHA256SUMS.txt`
 (`<64 hex>  PS5-SaveGuard.exfat`). No checksum or file size will be installed.
 
 Installation process: only if `tag_name` is semantically newer than the built-in `APP_VERSION`; confirmation in the GUI; target image via ShadowMount+ (`POST http://127.0.0.1:10101/api/v1/games`, `title_id: PPSA99187`, `path`); staging `<target without .exfat>.update.stage` in the same directory; download over `host().network.download()` with `sha256`, `expectedBytes`, `rejectHtml` (no custom headers to work GitHub redirects);
@@ -626,7 +628,7 @@ again and checks `<controlDir>/booted.txt` (the new version writes `APP_VERSION`
 - `API_VERSION` is `1.0`. Method names, mandatory fields and meanings are not changed incompatiblely within 1.x; new optional fields or methods can be added. The GUI must ignore unknown fields.
 - `get_version` and `get_capabilities` are the sources for version and function checks when starting the GUI.
 - `config_version` (1) and `backup.schema_version` (1) are separate schema versions.
-- Live operation is the on-console payload (`backend_mode: "console"`, version 0.10.1), accessible under `http://127.0.0.1:8799` on PS5 (or LAN with tokens). GUI does not need to know PS5Upload or a PC service; the Mock (`backend_mode: "mock"`, port 8731) provides the same API for development.
+- Live operation is the on-console payload (`backend_mode: "console"`, version 0.10.2), accessible under `http://127.0.0.1:8799` on PS5 (or LAN with tokens). GUI does not need to know PS5Upload or a PC service; the Mock (`backend_mode: "mock"`, port 8731) provides the same API for development.
 - GUI recommendation: When starting `get_version` + `get_capabilities` + `get_status`, call and align the displayed functions to `features`/`methods` instead of guessing versions. `backend_mode` distinguishes `"console"` and `"mock"`; `mock.*` methods only offer if they are in `methods`.
 
 ## Game database and compatibility methods (introduced in 0.10.0)
