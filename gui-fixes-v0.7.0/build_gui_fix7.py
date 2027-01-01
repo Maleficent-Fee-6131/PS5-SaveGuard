@@ -11,7 +11,10 @@ S1, E1 = 27373728, 27921712
 S2, E2 = 27921728, 28469735
 EBOOT_SIZE = 41186313
 
-NEW_HELPERS = r'''var regionName = (r) => { r = String(r || "").toUpperCase(); return r === "AS" ? "ASIA" : r; };
+NEW_HELPERS = r'''var profileNames = {};
+var learnProfiles = (list) => { if (!Array.isArray(list)) return; for (const u of list) { if (u && typeof u === "object" && typeof u.user_id === "string" && u.user_id && typeof u.user_name === "string" && u.user_name) profileNames[u.user_id] = u.user_name; } };
+var profileLabel = (id) => { if (typeof id !== "string" || !id) return ""; return profileNames[id] || id; };
+var regionName = (r) => { r = String(r || "").toUpperCase(); return r === "AS" ? "ASIA" : r; };
 var compatTone = (s) => s === "confirmed" ? "accent" : (s === "incompatible" || s === "unsupported") ? "danger" : "normal";
 var compatLabel = (s, t) => ({ confirmed: t("Bestätigt"), partial: t("Teilweise"), unknown: t("Unbekannt"), incompatible: t("Inkompatibel"), unsupported: t("Nicht unterstützt"), identical_version: t("Gleiche Version"), untested: t("Nicht im Spiel getestet") }[s] || s || t("Unbekannt"));
 var rpcReason = (e) => e && e.rpcError && e.rpcError.data && e.rpcError.data.reason ? e.rpcError.data.reason : (e && e.message ? e.message : String(e));
@@ -276,7 +279,7 @@ return (0, import_jsx_runtime.jsxs)(motion.View, { focusKey, nextFocusUp, nextFo
 (0, import_jsx_runtime.jsx)(View2, { style: { width: ~12~, height: ~12~, borderRadius: 14999, backgroundColor: barColor, flexShrink: 0, marginTop: ~7~ } }),
 (0, import_jsx_runtime.jsx)(View2, { style: { flex: 1, minWidth: 0 }, children: (0, import_jsx_runtime.jsx)(Tx, { size: "hint", tone: bad ? "danger" : good ? "accent" : "warning", lines: 2, children: parts.map((p) => t(p)).join(" · ") }) })
 ] }),
-(0, import_jsx_runtime.jsxs)(Tx, { size: "hint", lines: 2, children: [fmtDateT(b.created_at, t, lang), " · ", b.user_id || "–"] }),
+(0, import_jsx_runtime.jsxs)(Tx, { size: "hint", lines: 2, children: [fmtDateT(b.created_at, t, lang), " · ", profileLabel(b.user_id) || "–"] }),
 (0, import_jsx_runtime.jsxs)(Tx, { size: "hint", lines: 1, children: [t(typeLabel[b.backup_type] || b.backup_type), " · ", bytes(b.size_bytes), " · ", t(destination(b.destination))] })
 ] })
 ] });
@@ -447,7 +450,7 @@ const targetGame = p.target ? (data.games || []).find((g) => g.title_id === p.ta
 const check = p.target ? (p.checks || {})[p.target.title_id] : null;
 return (0, import_jsx_runtime.jsxs)(Panel, { children: [
 (0, import_jsx_runtime.jsx)(Tx, { size: "hero", children: t("Save in andere Version portieren") }),
-(0, import_jsx_runtime.jsxs)(Tx, { size: "hint", children: [p.backup.game_name, " · ", p.backup.title_id, " · ", p.backup.backup_id, " · ", p.backup.user_id] }),
+(0, import_jsx_runtime.jsxs)(Tx, { size: "hint", children: [p.backup.game_name, " · ", p.backup.title_id, " · ", p.backup.backup_id, " · ", profileLabel(p.backup.user_id) || "–"] }),
 p.loading && (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 (0, import_jsx_runtime.jsx)(Tx, { children: t("Varianten und Kompatibilität werden geladen …") }),
 (0, import_jsx_runtime.jsx)(Button2, { title: t("Abbrechen"), autoFocus: true, focusKey: "portCancel", action: () => setPort(null) })
@@ -552,7 +555,7 @@ const tone = ri.tone;
 const statusText = reCompatLabel(ri.state, t) + (ri.state === "unsupported" && c && (c.native_transfer?.reason_key || c.reason_key) ? " · " + reasonLabel(c.native_transfer?.reason_key || c.reason_key, t) : "");
 const backup = s.last_backup_id ? { backup_id: s.last_backup_id, title_id: s.title_id, game_name: s.name, user_id: s.user_id, platform: s.platform } : null;
 return (0, import_jsx_runtime.jsxs)(Panel, { children: [
-(0, import_jsx_runtime.jsxs)(Tx, { children: [t("Herkunftsregion"), ": ", regionName(s.region), " · ", t("Title-ID"), ": ", s.title_id, s.user_id ? " · " + s.user_id : ""] }),
+(0, import_jsx_runtime.jsxs)(Tx, { children: [t("Herkunftsregion"), ": ", regionName(s.region), " · ", t("Title-ID"), ": ", s.title_id, s.user_id ? " · " + profileLabel(s.user_id) : ""] }),
 (0, import_jsx_runtime.jsxs)(Tx, { size: "hint", children: [t("Datum und Uhrzeit"), ": ", fmtSaveTime(s.save_mtime), " · ", t("Speichergröße"), ": ", formatBytes2(s.save_size_bytes)] }),
 (0, import_jsx_runtime.jsxs)(Tx, { tone, size: "hint", children: [t("Kompatibilitätsstatus"), ": ", statusText, c && !ok && !failed && c.native_transfer?.reason_key ? " · " + reasonLabel(c.native_transfer.reason_key, t) : ""] }),
 c && c.compatibility_record?.limitations && (0, import_jsx_runtime.jsxs)(Tx, { size: "hint", children: [t("Test"), ": ", c.compatibility_record.tested_at || "–", " · ", c.compatibility_record.limitations] }),
@@ -1225,7 +1228,7 @@ try { const cfg = await rpc("get_config"); delta.config = cfg.config; delta.warn
 if (!stillCurrent()) return;
 try { delta.storage = await rpc("get_storage_info"); delta.storageAt = Date.now(); derr.storage = ""; } catch (e) { derr.storage = cleanError(e); }
 if (!stillCurrent()) return;
-try { const gamesRes = await rpc("get_games"); delta._games = gamesRes.games; derr.games = ""; } catch (e) { derr.games = cleanError(e); }
+try { const gamesRes = await rpc("get_games"); delta._games = gamesRes.games; learnProfiles(gamesRes.users); for (const lg of (gamesRes.games || [])) learnProfiles(lg && lg.users); derr.games = ""; } catch (e) { derr.games = cleanError(e); }
 if (!stillCurrent()) return;
 }
 const needGlobalLast = full || (current.tab === 0 && lastGlobalKey.current !== current.key) || (data.lastBackup === undefined);
@@ -1234,6 +1237,7 @@ try {
 const lb = await rpc("get_backups", { limit: 100 });
 if (!stillCurrent()) return;
 const arr = lb && Array.isArray(lb.backups) ? lb.backups : [];
+learnProfiles(arr);
 delta.lastBackup = arr[0] || null;
 delta.lastExternal = arr.find(provenExternal) || null;
 const tot = lb && typeof lb.total === "number" && Number.isInteger(lb.total) && lb.total >= 0 ? lb.total : arr.length;
@@ -1269,6 +1273,7 @@ try { entries = await fetchAllBackups(rpc, args); }
 catch (e) { listErr = cleanError(e); }
 if (!stillCurrent()) return;
 if (entries && current.key === filter.current.key) {
+learnProfiles(entries.backups);
 if (entries.incomplete) listErr = t("Sicherungsliste unvollständig – bitte erneut prüfen.");
 setData((old) => ({ ...old, backups: sameJson(old.backups, entries.backups) && old.viewKey === current.key ? old.backups : entries.backups, total: entries.total, viewKey: current.key, backupsError: listErr, backupsErrorKey: listErr ? current.key : "", backupsIncomplete: !!entries.incomplete, backupsAt: Date.now(), errors: { ...(old.errors || {}), backups: listErr } }));
 setBackup((old) => old && !entries.backups.some((b) => b.backup_id === old.backup_id) ? null : old);
@@ -1909,7 +1914,7 @@ if (autoCompleteRef.current === key) return;
 const guardPath = UPD_DIR + "/auto_repair.txt";
 let attempted = ""; try { attempted = String(FileSystem.readFile(guardPath)).trim(); } catch (e) {}
 if (attempted === key) return;
-try { FileSystem.writeFile(guardPath, key + "\n", { sync: true }); } catch (e) {}
+try { FileSystem.writeFile(guardPath, key + "\n", { sync: true }); if (String(FileSystem.readFile(guardPath)).trim() !== key) return; } catch (e) { return; }
 autoCompleteRef.current = key;
 runUpdate();
 }, [online, upd.status, upd.latest, upd.installer_url, data.status?.service?.backend_version, confirm, port, busy, batch, planBusy, settingsMenu, settingsPanel, customEdit, configBusy, data.status?.active_operation]);
@@ -2646,7 +2651,7 @@ return h(Panel, { children: [
 h(Tx, { size: "section", children: t("Löschen von Spielständen") }),
 h(Tx, { tone: r.fail || r.unknown ? "danger" : "accent", children: t("{0} von {1} gelöscht", r.ok, r.total) + (r.fail ? " · " + t("{0} fehlgeschlagen", r.fail) : "") + (r.unknown ? " · " + t("{0} unklar", r.unknown) : "") }),
 h(Tx, { size: "hint", children: r.game_name + " · " + r.platform + " · " + r.title_id }),
-...(r.results || []).map((x, i) => h(Tx, { size: "hint", tone: x.status === "ok" ? "accent" : x.status === "failed" || x.status === "unknown" ? "danger" : "normal", children: x.user + ": " + statusLabel(x.status) + (x.snapshot ? " · " + t("Snapshot") + ": " + x.snapshot : "") + (x.error ? " · " + x.error : "") }, i)),
+...(r.results || []).map((x, i) => h(Tx, { size: "hint", tone: x.status === "ok" ? "accent" : x.status === "failed" || x.status === "unknown" ? "danger" : "normal", children: profileLabel(x.user) + ": " + statusLabel(x.status) + (x.snapshot ? " · " + t("Snapshot") + ": " + x.snapshot : "") + (x.error ? " · " + x.error : "") }, i)),
 h(Tx, { size: "hint", children: t("Gelöschte Spielstände sind dauerhaft von der Konsole entfernt. Eine Wiederherstellung ist nur über den jeweiligen Sicherheits-Snapshot möglich, solange dessen Dateien vorhanden sind.") }),
 h(Button2, { title: t("Meldung schließen"), focusKey: "delSaveReportClose", action: () => setDeleteSaveReport(null) })
 ] });
@@ -2660,7 +2665,7 @@ return h(Panel, { children: [
 h(Tx, { size: "section", children: heading }),
 r.partial ? h(Tx, { tone: "warning", children: t("Teilweise") + ": " + r.partial }) : null,
 h(Tx, { tone: r.failed || r.unknown || r.pending ? "danger" : r.partial ? "warning" : "accent", children: t("Erfolgreich: {0} · Übersprungen: {1} · Fehlgeschlagen: {2} · Unklar: {3} · Ausstehend: {4}", r.ok, r.skipped, r.failed, r.unknown, r.pending) }),
-...slice.map((x, i) => h(Tx, { size: "hint", tone: x.status === "ok" ? "accent" : (x.status === "failed" || x.status === "unknown") ? "danger" : "normal", children: (x.name || x.title_id || "") + " · " + (x.user_id || x.user || t("Alle Profile")) + " · " + label(x.status) + (x.reason ? " · " + x.reason : "") }, start + i)),
+...slice.map((x, i) => h(Tx, { size: "hint", tone: x.status === "ok" ? "accent" : (x.status === "failed" || x.status === "unknown") ? "danger" : "normal", children: (x.name || x.title_id || "") + " · " + (profileLabel(x.user_id || x.user) || t("Alle Profile")) + " · " + label(x.status) + (x.reason ? " · " + x.reason : "") }, start + i)),
 pageButtons(batchReportPage, items.length, setBatchReportPage, "batchRep"),
 h(Button2, { title: t("Meldung schließen"), focusKey: "batchRepClose", action: () => { setBatchReport(null); setBatchReportPage(0); } })
 ] });
@@ -2670,7 +2675,7 @@ const r = deleteReport; if (!r) return null;
 const entries = r.entries || [];
 const entryLines = entries.map((e) => {
 const st = e.status === "ok" ? t("Gelöscht") : e.status === "failed" ? t("Fehlgeschlagen") : e.status === "unknown" ? t("Ergebnis unbekannt") : e.status === "skipped" ? t("Übersprungen") : t("Ausstehend");
-return { tone: e.status === "ok" ? "accent" : (e.status === "failed" || e.status === "unknown") ? "danger" : (e.status === "skipped" || e.status === "pending") ? "warning" : "normal", text: (e.id || "–") + " · " + (e.name || "–") + " · " + (e.user || "–") + " · " + st + (e.reason ? " · " + e.reason : "") };
+return { tone: e.status === "ok" ? "accent" : (e.status === "failed" || e.status === "unknown") ? "danger" : (e.status === "skipped" || e.status === "pending") ? "warning" : "normal", text: (e.id || "–") + " · " + (e.name || "–") + " · " + (profileLabel(e.user) || "–") + " · " + st + (e.reason ? " · " + e.reason : "") };
 });
 for (const id of (r.skippedProtected || [])) if (!entries.some((e) => e.id === id)) entryLines.push({ tone: "warning", text: id + " · " + t("Geschützt") + " · " + t("Übersprungen") });
 const errLines = (r.errors || []).map((e) => ({ tone: "danger", text: (e.id ? e.id + ": " : "") + e.msg }));
@@ -2743,7 +2748,7 @@ const bkActive = !!(bkF.q || bkF.mode !== "all" || bkF.target !== "all" || bkF.s
 const bkView = bkAll.filter((b) => {
 if (!b) return false;
 const q = bkF.q.toLowerCase();
-if (q && !((b.game_name || "") + " " + (b.name || "") + " " + (b.user_id || "") + " " + (b.backup_id || "")).toLowerCase().includes(q)) return false;
+if (q && !((b.game_name || "") + " " + (b.name || "") + " " + (b.user_id || "") + " " + (b.user_name || profileLabel(b.user_id) || "") + " " + (b.backup_id || "")).toLowerCase().includes(q)) return false;
 if (bkF.mode === "protected" && !b.protected) return false;
 if (bkF.mode === "problems" && !(b.integrity_status !== "verified" || b.payload_available === false || (b.mirror && b.mirror.verified === false))) return false;
 if (bkF.target !== "all" && b.destination !== bkF.target && !(b.mirror && b.mirror.destination === bkF.target)) return false;
@@ -2963,7 +2968,7 @@ h(Button2, { title: t("Zurück"), focusKey: "bkBack", action: closeBackup })
 h(Panel, { children: [
 hs(Tx, { children: [b.name || b.game_name, " · ", b.backup_id] }),
 hs(Tx, { tone: bad ? "danger" : good ? "accent" : "warning", children: parts.map((p) => t(p)).join(" · ") }),
-hs(Tx, { size: "hint", children: [t("Historischer Prüfstatus"), ": ", integrity2(b.integrity_status), " · ", t("Profil"), ": ", b.user_id || "–"] }),
+hs(Tx, { size: "hint", children: [t("Historischer Prüfstatus"), ": ", integrity2(b.integrity_status), " · ", t("Profil"), ": ", profileLabel(b.user_id) || "–"] }),
 hs(Tx, { size: "hint", children: [formatDate2(b.created_at), " · ", b.platform || "PS5", " · ", b.title_id || "–"] }),
 hs(Tx, { size: "hint", children: [formatBytes2(b.size_bytes), " · ", destination2(b.destination), " · ", t(typeLabel[b.backup_type] || b.backup_type)] }),
 hs(Tx, { size: "hint", children: [t("Ursprüngliche Größe"), ": ", formatBytes2(b.size_uncompressed_bytes)] }),
@@ -3014,13 +3019,13 @@ hs(View2, { style: { flex: 1, minWidth: 0, gap: ~8~ }, children: [
 h(Tx, { children: game.name }),
 hs(Tx, { size: "hint", children: [game.platform, " · ", game.title_id, " · ", t("{0} Profile", users.length), " · ", formatBytes2(game.save_size_bytes)] }),
 h(Tx, { tone: running ? "warning" : !game.has_save ? "normal" : "accent", size: "hint", children: running ? t("Spiel läuft") : game.has_save ? t("Spielstand vorhanden") : t("Kein Spielstand") }),
-hs(Tx, { size: "hint", children: [t("Profile"), ": ", users.length ? users.join(", ") : "–"] }),
+hs(Tx, { size: "hint", children: [t("Profile"), ": ", userObjs.length ? userObjs.map((u) => u.user_name || profileLabel(u.user_id) || u.user_id).join(", ") : "–"] }),
 excluded ? h(Tx, { tone: "warning", size: "hint", children: t("Von der Automatik ausgeschlossen") }) : null
 ] })
 ] }),
 hs(View2, { style: { flexDirection: "row", gap: ~18~, flexWrap: "wrap", alignItems: "center" }, children: [
-h(Button2, { title: profile || t("Alle Profile"), focusKey: "gameProfile", nextFocusDown: gameProfileMenu ? "gameProfileOpt_all" : void 0, active: !!profile, action: () => { setGameProfileMenu((v) => !v); } }),
-h(Tx, { size: "hint", tone: profile ? "accent" : "normal", children: [t("Aktives Profil"), ": ", profile || t("Alle Profile")] }),
+h(Button2, { title: profile ? profileLabel(profile) : t("Alle Profile"), focusKey: "gameProfile", nextFocusDown: gameProfileMenu ? "gameProfileOpt_all" : void 0, active: !!profile, action: () => { setGameProfileMenu((v) => !v); } }),
+h(Tx, { size: "hint", tone: profile ? "accent" : "normal", children: [t("Aktives Profil"), ": ", profile ? profileLabel(profile) : t("Alle Profile")] }),
 !locked && game.has_save && !running ? h(Button2, { title: t("Jetzt sichern"), focusKey: "gameBackup", action: () => {
 const nk = noteKeyOf(gameId, profile), ntxt = note.trim();
 if (ntxt) pendingNoteClearRef.current = { key: nk };
@@ -3032,7 +3037,7 @@ h(Button2, { title: t("Alle Sicherungen"), focusKey: "gameAllBackups", action: (
 ] }),
 gameProfileMenu ? hs(View2, { style: { gap: ~10~, paddingLeft: ~12~ }, children: [
 h(Button2, { title: t("Alle Profile"), active: !profile, focusKey: "gameProfileOpt_all", action: () => switchProfile(null) }),
-...userObjs.map((u) => h(Button2, { title: (u.name ? u.name + " · " : "") + u.user_id, active: profile === u.user_id, focusKey: "gameProfileOpt_" + u.user_id, action: () => switchProfile(u.user_id) }, u.user_id))
+...userObjs.map((u) => h(Button2, { title: u.user_name || profileLabel(u.user_id) || u.user_id, active: profile === u.user_id, focusKey: "gameProfileOpt_" + u.user_id, action: () => switchProfile(u.user_id) }, u.user_id))
 ] }) : null,
 note ? h(Tx, { size: "hint", tone: "accent", children: t("Notiz") + ": " + note }) : null,
 listErrorActive ? h(Panel, { children: [h(Tx, { tone: "danger", children: t("Sicherungen konnten nicht geladen werden.") + " · " + (data.backupsError || "") }), h(Button2, { title: t("Erneut versuchen"), focusKey: "bkRetryList", action: () => refresh(true) })] }) : null
@@ -3123,7 +3128,7 @@ const statusText = reCompatLabel(ri.state, t) + (ri.state === "unsupported" && c
 const stale = reStale && !!c ? " · " + t("Wird aktualisiert …") : "";
 const backup = s.last_backup_id ? { backup_id: s.last_backup_id, title_id: s.title_id, game_name: s.name, user_id: s.user_id, platform: s.platform, region: s.region } : null;
 return h(View2, { style: { borderRadius: ~24~, borderWidth: 0, borderColor: "transparent" }, children: h(Panel, { children: [
-hs(Tx, { children: [t("Herkunftsregion"), ": ", regionName(s.region) || t("Unbekannt"), " · ", t("Title-ID"), ": ", s.title_id, " · ", t("Profil"), ": ", s.user_id || "–"] }),
+hs(Tx, { children: [t("Herkunftsregion"), ": ", regionName(s.region) || t("Unbekannt"), " · ", t("Title-ID"), ": ", s.title_id, " · ", t("Profil"), ": ", profileLabel(s.user_id) || "–"] }),
 hs(Tx, { size: "hint", children: [t("Datum und Uhrzeit"), ": ", fmtSaveTime(s.save_mtime), " · ", t("Speichergröße"), ": ", formatBytes2(s.save_size_bytes)] }),
 hs(Tx, { tone, size: "hint", children: [t("Kompatibilitätsstatus"), ": ", statusText, stale] }),
 c && c.compatibility_record?.limitations ? hs(Tx, { size: "hint", children: [t("Test"), ": ", c.compatibility_record.tested_at || "–", " · ", c.compatibility_record.limitations] }) : null,
@@ -3534,14 +3539,14 @@ const g = c.game || {};
 const users = c.users || [];
 body.push(h(Tx, { tone: "danger", children: t("Welches Profil soll gelöscht werden?") }));
 body.push(hs(Tx, { size: "hint", children: [t("Spiel"), ": ", g.name || c.b.game_name || "–", " · ", t("Plattform"), ": ", g.platform || "–", " · ", t("Title-ID"), ": ", g.title_id || "–"] }));
-body.push(hs(Tx, { size: "hint", children: [t("Profile"), ": ", users.join(", ")] }));
+body.push(hs(Tx, { size: "hint", children: [t("Profile"), ": ", users.map((u) => profileLabel(u)).join(", ")] }));
 body.push(h(Tx, { size: "hint", children: t("Der aktuelle Spielstand wird dauerhaft von der Konsole gelöscht. Vorher wird ein vollständiger Sicherungs-Snapshot angelegt. Wähle ein Profil oder ausdrücklich alle Profile.") }));
 } else if (m === "delete_save") {
 const g = c.game || {};
 const users = c.users || [];
 body.push(h(Tx, { tone: "danger", children: t("Endgültige Löschung bestätigen") }));
 body.push(hs(Tx, { size: "hint", children: [t("Spiel"), ": ", g.name || c.b.game_name || "–", " · ", t("Plattform"), ": ", g.platform || "–", " · ", t("Title-ID"), ": ", g.title_id || "–"] }));
-body.push(hs(Tx, { size: "hint", children: [t("Profile"), ": ", users.join(", ")] }));
+body.push(hs(Tx, { size: "hint", children: [t("Profile"), ": ", users.map((u) => profileLabel(u)).join(", ")] }));
 body.push(h(Tx, { size: "hint", children: t("Der aktuelle Spielstand wird dauerhaft von der Konsole gelöscht. Vorher wird ein vollständiger Sicherungs-Snapshot angelegt.") }));
 body.push(h(Tx, { size: "hint", children: t("Gelöschte Spielstände sind dauerhaft von der Konsole entfernt. Eine Wiederherstellung ist nur über den jeweiligen Sicherheits-Snapshot möglich, solange dessen Dateien vorhanden sind.") }));
 } else if (m === "delete_all") {
@@ -3550,7 +3555,7 @@ body.push(h(Tx, { tone: "danger", size: "hint", children: t("Möchtest du wirkli
 body.push(hs(Tx, { children: [t("{0} Sicherungen · geschätzt {1}", plan.ids.length, formatBytes2(plan.estimated || 0))] }));
 const pitems = plan.items || [];
 const istart = confirmPage * PAGE;
-body.push(...pitems.slice(istart, istart + PAGE).map((it, i) => hs(Tx, { size: "hint", children: [it.game_name || it.title_id || "–", " · ", it.user_id || "–", " · ", formatDate2(it.created_at), " · ", destination2(it.destination || "local"), " · ", it.backup_id] }, "delItem" + (istart + i))));
+body.push(...pitems.slice(istart, istart + PAGE).map((it, i) => hs(Tx, { size: "hint", children: [it.game_name || it.title_id || "–", " · ", profileLabel(it.user_id) || "–", " · ", formatDate2(it.created_at), " · ", destination2(it.destination || "local"), " · ", it.backup_id] }, "delItem" + (istart + i))));
 body.push(pageButtons(confirmPage, pitems.length, setConfirmPage, "confirmDelPage"));
 const prot = plan.protected || [];
 if (prot.length) {
@@ -3569,12 +3574,12 @@ body.push(h(Tx, { size: "hint", children: t("Alle neuesten geprüften Sicherunge
 body.push(h(Tx, { tone: plan.items.length ? "accent" : "warning", children: t("{0} wiederherzustellen", plan.items.length) }));
 const start = confirmPage * PAGE;
 body.push(...plan.items.slice(start, start + PAGE).map((it, i) => hs(F, { children: [
-hs(Tx, { size: "hint", children: [`${start + i + 1}. `, it.game_name, " · ", it.user_id || "–", " · ", formatDate2(it.created_at), " · ", destination2(it.destination || "local"), " · ", it.backup_id] }),
+hs(Tx, { size: "hint", children: [`${start + i + 1}. `, it.game_name, " · ", profileLabel(it.user_id) || "–", " · ", formatDate2(it.created_at), " · ", destination2(it.destination || "local"), " · ", it.backup_id] }),
 (it.olderFallback || it.replaced) ? h(Tx, { tone: "warning", size: "hint", children: t("Ältere geprüfte Version") + (it.replaced ? " · " + it.replaced.backup_id + " (" + it.replaced.reason + ")" : "") }) : null
 ] }, it.backup_id)));
 body.push(pageButtons(confirmPage, plan.items.length, setConfirmPage, "confirmRestorePage"));
-if (plan.excludedRunning && plan.excludedRunning.length) body.push(h(Tx, { tone: "warning", size: "hint", children: t("Ausgeschlossen (Spiel läuft): {0}", plan.excludedRunning.map((x) => x.game_name + " / " + x.user_id).join(", ")) }));
-if (plan.excludedInvalid && plan.excludedInvalid.length) body.push(h(Tx, { tone: "warning", size: "hint", children: t("Ausgeschlossen (Datei fehlt oder nicht geprüft): {0}", plan.excludedInvalid.map((x) => x.game_name + " / " + x.user_id + " (" + x.reason + ")").join(", ")) }));
+if (plan.excludedRunning && plan.excludedRunning.length) body.push(h(Tx, { tone: "warning", size: "hint", children: t("Ausgeschlossen (Spiel läuft): {0}", plan.excludedRunning.map((x) => x.game_name + " / " + (profileLabel(x.user_id) || "–")).join(", ")) }));
+if (plan.excludedInvalid && plan.excludedInvalid.length) body.push(h(Tx, { tone: "warning", size: "hint", children: t("Ausgeschlossen (Datei fehlt oder nicht geprüft): {0}", plan.excludedInvalid.map((x) => x.game_name + " / " + (profileLabel(x.user_id) || "–") + " (" + x.reason + ")").join(", ")) }));
 body.push(h(Tx, { size: "hint", children: t("Die Auswahl ist fest mit dieser Vorschau verbunden. Ändert sich die Sicherungsliste, wird erneut bestätigt.") }));
 }
 } else if (m === "update_install") {
@@ -3614,7 +3619,7 @@ body.push(hs(Tx, { size: "hint", children: [t("Nur installierte Spiele"), ": ", 
 } else if (m === "batch_cancel") {
 body.push(h(Tx, { size: "hint", children: batch && batch.kind === "delete_all" ? t("Der aktuelle Eintrag wird noch abgeschlossen. Danach werden keine weiteren Sicherungen gelöscht.") : t("Das laufende Spiel wird noch sicher abgeschlossen. Danach werden keine weiteren Spiele verarbeitet.") }));
 } else if (m === "restore_backup" || m === "delete_backup") {
-body.push(hs(Tx, { children: [c.b.game_name, " · ", c.b.user_id || "–"] }));
+body.push(hs(Tx, { children: [c.b.game_name, " · ", profileLabel(c.b.user_id) || "–"] }));
 body.push(h(Tx, { size: "hint", children: formatDate2(c.b.created_at) }));
 body.push(h(Tx, { size: "hint", children: m === "restore_backup" ? t("Der aktuelle Spielstand wird ersetzt. Der Dienst erstellt zuerst eine Sicherheitskopie, sofern ein Spielstand vorhanden ist.") : t("Die Sicherung kann nach dem Löschen nicht wiederhergestellt werden.") }));
 }
@@ -3623,7 +3628,7 @@ let actions = [];
 const cancel = (key) => h(Button2, { title: t("Abbrechen"), autoFocus: true, focusKey: key || "confirmCancel", action: closeAndFocus });
 if (m === "delete_save_pick") {
 actions.push(cancel("confirmCancel"));
-(c.users || []).map((u) => actions.push(h(Button2, { title: u, focusKey: "pickUser_" + u, active: c.preselect === u, action: () => setConfirm((cc) => cc ? { ...cc, method: "delete_save", users: [u], b: { ...cc.b, user_id: u } } : cc) }, u)));
+(c.users || []).map((u) => actions.push(h(Button2, { title: profileLabel(u), focusKey: "pickUser_" + u, active: c.preselect === u, action: () => setConfirm((cc) => cc ? { ...cc, method: "delete_save", users: [u], b: { ...cc.b, user_id: u } } : cc) }, u)));
 if ((c.users || []).length > 1) actions.push(h(DangerButton, { title: t("Alle Profile") + " (" + (c.users || []).length + ")", focusKey: "pickAll", action: () => setConfirm((cc) => cc ? { ...cc, method: "delete_save", users: cc.users, b: { ...cc.b, user_id: t("Alle Profile") } } : cc) }));
 } else if (m === "delete_save") {
 actions.push(cancel("confirmCancel"));
@@ -3679,7 +3684,7 @@ const unknown = p.unknown || p.phase === "unknown";
 const targetGame = p.target ? (data.games || []).find((g) => g.title_id === p.target.title_id) : null;
 const check = p.target ? (p.checks || {})[p.target.title_id] : null;
 const body = [];
-body.push(h(Tx, { size: "hint", children: [p.backup.game_name, " · ", p.backup.title_id, " → ", p.target?.title_id || "–", " · ", p.backup.backup_id, " · ", p.backup.user_id || "–"] }));
+body.push(h(Tx, { size: "hint", children: [p.backup.game_name, " · ", p.backup.title_id, " → ", p.target?.title_id || "–", " · ", p.backup.backup_id, " · ", profileLabel(p.backup.user_id) || "–"] }));
 if (p.loading) body.push(h(Tx, { children: t("Varianten und Kompatibilität werden geladen …") }));
 if (p.error) body.push(h(Tx, { tone: "danger", size: "hint", children: p.error }));
 if (unknown) body.push(h(Tx, { tone: "danger", size: "hint", children: t("Ergebnis unbekannt – bitte Status prüfen und nicht sofort wiederholen.") }));
@@ -3768,7 +3773,7 @@ hs(View2, { style: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "ce
 b ? h(ProgressTrack, { percent: b.percent || 0 }) : active ? h(ProgressTrack, { percent: active.progress_percent || 0 }) : null,
 hs(View2, { style: { flex: 1, minWidth: 0, gap: ~4~ }, children: [
 b ? h(Tx, { lines: 2, children: cur }) : active ? h(Tx, { tone: "accent", children: typeof active.progress_percent === "number" ? t("Vorgang aktiv · {0} %", Math.round(active.progress_percent)) : t("Vorgang aktiv") }) : h(Tx, { size: "hint", lines: 2, children: messageText(message) }),
-b && b.total > 0 ? hs(Tx, { size: "hint", lines: 2, children: [t("Gesamt"), ": ", t("{0} von {1} abgeschlossen", done, b.total), " · ", Math.round(b.percent || 0), " %", b.itemMeasured ? " · " + t("Aktuell") + " " + Math.round(b.itemPercent || 0) + " %" : "", b.user ? " · " + t("Profil") + ": " + b.user : "", scope ? " · " + scope : ""] }) : null,
+b && b.total > 0 ? hs(Tx, { size: "hint", lines: 2, children: [t("Gesamt"), ": ", t("{0} von {1} abgeschlossen", done, b.total), " · ", Math.round(b.percent || 0), " %", b.itemMeasured ? " · " + t("Aktuell") + " " + Math.round(b.itemPercent || 0) + " %" : "", b.user ? " · " + t("Profil") + ": " + profileLabel(b.user) : "", scope ? " · " + scope : ""] }) : null,
 active && b ? h(Tx, { size: "hint", children: typeof active.progress_percent === "number" ? t("Vorgang aktiv · {0} %", Math.round(active.progress_percent)) : t("Vorgang aktiv") }) : null
 ] })
 ] }),

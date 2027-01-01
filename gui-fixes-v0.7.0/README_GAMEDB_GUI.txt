@@ -160,3 +160,9 @@ Third GUI audit round (SaveGuard-Audit-ef2b958c.zip, 30 work points / 48 special
 0.10.5 release (01.01.2027):
 - Update toast before closing remains "SaveGuard Update in progress. This can take up to a minute. Please wait." After the installer has started the matching new agent, the updater shows "Please wait 20 seconds, SaveGuard is updating and will open the app once it's finished." and waits 20 seconds before reopening the GUI. Includes legacy process lookup fix.
 - Release artifacts (final): GUI image SHA-256 115b4ffdedccfef86e1ac788449ccfa81a7d6e0fd965b5115779ec7737ccb69f, CRC32 9db327f0, slack A 631 / C 597 bytes; installer 085dd81d5232fede754816f013822b80b118ef679ab042e6ce3f42c3862e2e87 (15,074,720 B); agent e3f7abdb33c8896004175f6c88e6f4531773637d9530f0a80cfff35c360d5f1d (5,140,680 B).
+
+
+0.10.6 release (01.01.2027):
+- Shows local PS5 profile first names (from online.json firstName, fallback UserService, then old user_id) in profile lists, pickers, backup cards, details, confirmations and batch reports. RPC requests keep using user_id.
+- Safe update handoff: no process kill by name; installer replaces both files and records reboot-required for 0.9.1 agents; no automatic relaunch on failure or legacy restart requirement; 20-second toast/wait and single launch only after a confirmed new agent.
+- Release artifacts (final): GUI image SHA-256 a77ec091328ffb106d998f1f39d2922cada3094a5bc28e37bce5b7e6de08d4ad, CRC32 3b868c6f, slack A 78 / C 44 bytes; installer b6f44e70ce0641c63d141217220a3522104c278fbdffaac73c24cde6f81b3e3c (15,074,936 B); agent ceda5a840b848d3ea4049c53bfa1302e975c77cd05c6e0ed91d3554e8fb1d88c (5,141,088 B); updater 8f1a35d4d78ca2fdbe47ac6e63177a839fae8456e40810028f37019afdb5038f.

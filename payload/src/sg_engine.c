@@ -4,6 +4,7 @@
 #include "sg_config.h"
 #include "sg_log.h"
 #include "sg_saves.h"
+#include "sg_profiles.h"
 #include "sg_sha256.h"
 #include "sg_title_db.h"
 #include "sg_gamedb.h"
@@ -883,6 +884,13 @@ static void meta_api_json(sbuf *out, const sg_meta *m) {
     sbuf_init(&tmp);
     sg_meta_json(&tmp, &mm);
     if (tmp.len > 0 && tmp.data[tmp.len - 1] == '}') tmp.data[--tmp.len] = '\0';
+    char profile_name[64];
+    if (sg_profile_name_for_key(m->user_id, profile_name, sizeof profile_name)) {
+        sbuf_puts(&tmp, ",\n  \"user_name\": ");
+        sbuf_append_json_string(&tmp, profile_name);
+    } else {
+        sbuf_puts(&tmp, ",\n  \"user_name\": null");
+    }
     sbuf_printf(&tmp, ",\n  \"payload_available\": %s\n}", exists ? "true" : "false");
     sbuf_append(out, tmp.data, tmp.len);
     sbuf_free(&tmp);
@@ -1360,6 +1368,11 @@ int sg_engine_games_json(sbuf *out) {
             if (u_emitted++) sbuf_putc(out, ',');
             sbuf_puts(out, "{\"user_id\":");
             sbuf_append_json_string(out, s->user_key);
+            char uname[64];
+            if (sg_profile_name(s->uid, uname, sizeof uname)) {
+                sbuf_puts(out, ",\"user_name\":");
+                sbuf_append_json_string(out, uname);
+            } else sbuf_puts(out, ",\"user_name\":null");
             sbuf_printf(out, ",\"ps5_user_id\":%u,\"save_path\":", s->uid);
             sbuf_append_json_string(out, s->path);
             sbuf_printf(out, ",\"save_size_bytes\":%lld,\"save_mtime\":%lld,\"platform\":", s->size, s->mtime);
@@ -1404,6 +1417,11 @@ int sg_engine_games_json(sbuf *out) {
         if (uem++) sbuf_putc(out, ',');
         sbuf_puts(out, "{\"user_id\":");
         sbuf_append_json_string(out, saves[si].user_key);
+        char uname[64];
+        if (sg_profile_name(saves[si].uid, uname, sizeof uname)) {
+            sbuf_puts(out, ",\"user_name\":");
+            sbuf_append_json_string(out, uname);
+        } else sbuf_puts(out, ",\"user_name\":null");
         sbuf_printf(out, ",\"ps5_user_id\":%u,\"game_count\":%d}", saves[si].uid, gc);
     }
     char upd[32];

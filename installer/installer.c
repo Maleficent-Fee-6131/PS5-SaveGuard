@@ -61,6 +61,8 @@ extern const unsigned char sg_embedded_agent_z[], sg_embedded_agent_z_end[];
 #define APP_TMP APP_DIR "/PS5-SaveGuard.exfat.download"
 #define BOOTED_PATH DATA_DIR "/update/booted.txt"
 #define UPDATE_DIR DATA_DIR "/update"
+#define UPDATE_REQUEST UPDATE_DIR "/install-request.txt"
+#define UPDATE_RECEIPT UPDATE_DIR "/install-receipt.txt"
 #define OFFER_FLAG DATA_DIR "/update/offer_update.flag"
 #define ASSET_EXFAT "PS5-SaveGuard.exfat"
 #define ASSET_AGENT "saveguard_agent.elf"
@@ -369,9 +371,10 @@ static int agent_health_details(char *version, size_t vsz, int *pid_out) {
     }
     close(fd);
     buf[used] = 0;
-    if (!strstr(buf, "200") || !strstr(buf, "\"ok\":true")) return 0;
+    int status = 0;
+    if (sscanf(buf, "HTTP/%*s %d", &status) != 1 || status != 200) return 0;
     char *body = strstr(buf, "\r\n\r\n");
-    body = body ? body + 4 : buf;
+    if (!body || !strstr(body, "\"ok\":true") || !strstr(body, "\"service\":\"PS5 SaveGuard\"")) return 0;
     if (version && vsz) json_str_key(body, "version", version, vsz);
     if (pid_out) {
         unsigned long long pid = 0;
@@ -647,7 +650,16 @@ int main(void) {
     int same_version = manifest.ok && !strcmp(SG_INSTALLER_VERSION, manifest.version);
     // At the same version the installer's own agent is authoritative. A GUI-only legacy
     // update can leave a valid old agent beside the newer image and a matching manifest.
-    if ((embedded_newer || same_version) && is_hex64(SG_EMBEDDED_AGENT_SHA256)) snprintf(agent_expected, sizeof agent_expected, "%s", SG_EMBEDDED_AGENT_SHA256);
+    char *request = NULL;
+    int updating = read_file(UPDATE_REQUEST, &request, 128, NULL) == 0 &&
+                   !strcmp(request, SG_INSTALLER_VERSION);
+    free(request);
+    if (updating && manifest.ok && version_newer(manifest.version, SG_INSTALLER_VERSION)) {
+        note("refusing update over newer installation");
+        close(lock);
+        return 1;
+    }
+    if ((updating || embedded_newer || same_version) && is_hex64(SG_EMBEDDED_AGENT_SHA256)) snprintf(agent_expected, sizeof agent_expected, "%s", SG_EMBEDDED_AGENT_SHA256);
 
     // ---- validate the installed image ------------------------------------------
     int exfat_ok = 0;
@@ -669,6 +681,8 @@ int main(void) {
         exfat_ok = 1;
         exfat_manifest_refresh = 1;
         snprintf(final_version, sizeof final_version, "%s", SG_INSTALLER_VERSION);
+    } else if (updating) {
+        snprintf(exfat_why, sizeof exfat_why, "different from requested installer image");
     } else if (manifest.ok && hex_equal(exfat_sha, manifest.exfat_sha) && !embedded_newer) {
         exfat_ok = 1;
     } else if (!manifest.ok) {
@@ -777,7 +791,7 @@ int main(void) {
                     failed = 1;
                 } else {
                     struct stat ast;
-                    stat(AGENT_PATH, &ast);
+                    if (stat(AGENT_PATH, &ast) != 0) { close(lock); return 1; }
                     agent_ok = 1;
                     snprintf(agent_sha, sizeof agent_sha, "%s", src_agent_sha);
                     st = ast;
@@ -805,6 +819,22 @@ int main(void) {
         }
     }
 
+    // The 0.9.1 autoloader relies on both the manifest and the separate agent digest.
+    // Never ask for a reboot if either could still restore obsolete assets.
+    if (updating) {
+        Manifest saved;
+        read_manifest(&saved);
+        char line[80];
+        snprintf(line, sizeof line, "%s\n", agent_sha);
+        if (!saved.ok || strcmp(saved.version, SG_INSTALLER_VERSION) ||
+            saved.exfat_size != exfat_size || !hex_equal(saved.exfat_sha, SG_EMBEDDED_EXFAT_SHA256) ||
+            !hex_equal(agent_sha, SG_EMBEDDED_AGENT_SHA256) ||
+            write_atomic(AGENT_SHA_PATH, line, strlen(line), NULL) != 0) {
+            note("cannot confirm installed files for autoload");
+            close(lock);
+            return 1;
+        }
+    }
     // ---- runtime: agent only -----------------------------------------------------
     // The GUI is never started automatically: the user opens "PS5 SaveGuard" from the home screen.
     // After a fresh/reparied image ShadowMount+ was only asked to scan so the title is registered.
@@ -848,6 +878,16 @@ int main(void) {
             if (wait_agent(30)) note("agent is reachable on 127.0.0.1:%d", AGENT_PORT);
             else note("warning: agent did not answer on 127.0.0.1:%d", AGENT_PORT);
         }
+    }
+    if (updating) {
+        char now[64] = "";
+        int live = agent_health_details(now, sizeof now, NULL);
+        const char *state = live && !strcmp(now, SG_INSTALLER_VERSION) ? "running" :
+            live && *now && !strcmp(now, running_version) ? "reboot" : "failed";
+        char receipt[100];
+        snprintf(receipt, sizeof receipt, "%s:%s", state, SG_INSTALLER_VERSION);
+        if (write_atomic(UPDATE_RECEIPT, receipt, strlen(receipt), NULL) != 0)
+            note("could not write installer receipt");
     }
     note("app is not started automatically; open PS5 SaveGuard from the home screen");
 

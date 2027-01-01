@@ -1,6 +1,14 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.10.5**.
+State: **01.01.2027**, repository/package version **0.10.6**.
+
+## 0.10.6 release status (01.01.2027)
+
+- **Verified locally:** 143 Python tests (OK, 3 skipped: optional legacy adapter and host-only updater tests on Windows), GUI A/C 47 audit tests + 37 probes + 48 special cases + 30 additional checks, installer parser and release checks, and updater host integration tests in Linux/WSL (7 scenarios).
+- **Artifacts:** GUI `a77ec091…` (CRC32 `3b868c6f`, slack A 78 / C 44 bytes), agent `ceda5a84…`, installer `b6f44e70…`, updater `8f1a35d4…`.
+- **Profile names:** SaveGuard reads the local profile display name from the console profile cache (`online.json` `firstName`) with `sceUserServiceGetUserName` as fallback and shows it instead of `user_xxxxxxxx`. Only the first name is displayed; `user_id` stays unchanged in storage and RPC requests.
+- **Safe update handoff:** diagnostics on FW 14.42 showed that the kernel file-descriptor ownership lookup is unavailable (`errno=2`), so killing a process by the generic name `payload.elf` was removed. The installer replaces both files, stores a receipt and uses `/agent/restart` only when the running agent supports it. For a 0.9.1 agent that answers HTTP 404, the updater reports `reboot_required`, shows a console-restart toast and does not reopen SaveGuard. After the reboot the old autoload installer skips the valid installation and starts the new agent. A successful in-place restart would show the 20-second toast and wait before one image-ready launch attempt; failures do not relaunch.
+- **PS5 test:** direct v0.9.1 → 0.10.6 (final artifacts served by a local HTTP feed) verified on FW 14.42, including automatic GUI swap, automatic installer handoff, reboot-required stop without loop, autoload skip and start of agent 0.10.6, and visible profile names (Daniel, Michael, Vivien). See [V0.10.6_TEST.md](V0.10.6_TEST.md). The legacy 0.9.1 updater's own immediate launch retries during the first GUI swap remain unchanged; the 20-second path is not reached with a 0.9.1 agent and is covered by host tests.
 
 ## 0.10.5 release status (01.01.2027)
 

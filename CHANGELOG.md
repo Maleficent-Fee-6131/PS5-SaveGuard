@@ -1,5 +1,17 @@
 # Version history
 
+## 0.10.6 - 2027-01-01
+
+### Console profile names
+- SaveGuard now shows the local PS5 profile name set on the console instead of `user_1b651ec6` style IDs. The name is read from the console profile cache (`online.json`, the name the PS5 home screen shows), with the user-service name as fallback and the old ID only when no name can be read.
+- Profile names appear in the game detail profile list and picker, the active profile, backup cards, backup details, search, restore/delete confirmations and batch reports. The backend still receives and uses the stable profile ID, and existing backups, configuration and manifests are unchanged.
+
+### Safe update handoff
+- The updater no longer kills an unidentified `payload.elf` by process name. Diagnostics on FW 14.42 showed that the file-descriptor ownership lookup is unavailable there, so the legacy-agent name kill was removed.
+- The updater hands the complete update to the release installer, which verifies and replaces both files, stores a confirmation and uses the loopback restart endpoint only where the running agent supports it. If an old 0.9.1 agent still answers, the installer records that a console restart is required.
+- In that case the updater shows a clear restart toast and does not reopen SaveGuard. If the matching new agent is confirmed, it shows the 20-second toast and waits 20 seconds before a single launch attempt, only after ShadowMount+ reports the image as complete and available. Failed updates do not reopen the app.
+- Automatic GUI repair records its guard only after the guard file is confirmed written.
+
 ## 0.10.5 - 2027-01-01
 
 ### Correct update notification and reopen timing

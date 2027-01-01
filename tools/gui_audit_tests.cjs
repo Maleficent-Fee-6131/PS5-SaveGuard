@@ -1379,6 +1379,38 @@ test('auto-update completes mismatched agent through installer and stages a full
   assert(!secondArm, 'failed automatic repair is not retried in a loop');
 });
 
+test('console profile names are displayed while requests keep using profile ids', async () => {
+  const names = { u1: 'Daniel Disterheft', u2: 'Vivien Pieper' };
+  const d = baseWorldData();
+  for (const g of d.games) for (const u of (g.users || [])) if (names[u.user_id]) u.user_name = names[u.user_id];
+  for (const b of d.backups) b.user_name = names[b.user_id] || null;
+  const { app, w } = await makeWorld({ games: d.games, backups: d.backups });
+  await app.pressKey('navTab2'); await app.settle();
+  let t = app.last().text;
+  assert(t.includes('Daniel Disterheft') && !/\bu1\b/.test(t), 'backup cards show the console profile name: ' + t.slice(0, 500));
+  await app.pressKey('navTab1');
+  app.nodes.find((n) => n.type === 'motionView' && typeof n.props.onPress === 'function' && n.text.includes('PPSA01717')).props.onPress(); await app.settle();
+  t = app.last().text;
+  assert(t.includes('Profile: Daniel Disterheft, Vivien Pieper'), 'game detail lists profile names: ' + t.slice(0, 800));
+  await app.pressKey('gameProfile'); await app.settle();
+  assert(app.byKey('gameProfileOpt_u1').text.includes('Daniel Disterheft') && app.byKey('gameProfileOpt_u2').text.includes('Vivien Pieper'), 'profile menu uses names');
+  await app.pressKey('gameProfileOpt_u2'); await app.settle();
+  t = app.last().text;
+  assert(t.includes('Aktives Profil: Vivien Pieper') && !t.includes('Aktives Profil: u2'), 'selected profile shows its name: ' + t.slice(0, 900));
+  await app.pressKey('gameDelete'); t = app.last().text;
+  assert(t.includes('Daniel Disterheft, Vivien Pieper') && app.byKey('pickUser_u2').text.includes('Vivien Pieper'), 'delete picker uses names: ' + t.slice(-600));
+  await app.pressKey('pickUser_u2'); t = app.last().text;
+  assert(t.includes('Profile: Vivien Pieper'), 'delete confirmation names the profile: ' + t.slice(-500));
+  await app.pressKey('confirmDeleteSave'); await app.flush(60);
+  const del = w.calls.filter((c) => c.method === 'delete_save_data');
+  assert(del.length === 1 && del[0].params.user_id === 'u2', 'request still sends the profile id: ' + JSON.stringify(del));
+  t = app.last().text;
+  assert(t.includes('Vivien Pieper: Gelöscht'), 'delete report uses the profile name: ' + t.slice(-700));
+  await app.pressKey('navTab2'); await app.settle();
+  t = app.last().text;
+  assert(t.includes('Daniel Disterheft'), 'remaining backup cards keep profile names');
+});
+
 (async () => {
   for (const t of tests) {
     try { await t.fn(); passed++; log('PASS ' + t.name); }

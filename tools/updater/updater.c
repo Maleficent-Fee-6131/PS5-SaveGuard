@@ -15,8 +15,8 @@
 //   UPD1, then version=, target= (the installed .exfat), staged= (the checked new image, on the same
 //   filesystem), size= (its bytes) and relaunch= (1: open the app again now; 0: the gamer opens it).
 //   UPD2, then version=, installer= (the verified full release installer under the control directory),
-//   installer_size= (its bytes) and relaunch=. The updater stops the old agent, starts the installer via
-//   the ELF loader, waits for the expected agent version, and opens the app again.
+//   installer_size= (its bytes) and relaunch=. The installer owns the controlled agent handoff via
+//   the ELF loader. The updater checks the receipt and health before any GUI launch.
 // Then:
 //   1. It waits until ShadowMount+ (127.0.0.1:10101) has released the image (it does when a game closes),
 //      asking it to unmount the title if it keeps it; an image still mounted, or no answer, changes nothing.
@@ -40,10 +40,6 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#ifndef UPDATER_HOST_TEST
-#include <sys/sysctl.h>
-#include <sys/user.h>
-#endif
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -73,9 +69,8 @@ extern int sceKernelSendNotificationRequest(int, UpdateNotice*, size_t, int);
 static void note(const char* format, ...);
 
 static void show_console_notice(const char* text) {
-#ifdef UPDATER_HOST_TEST
   note("system toast: %s", text);
-#else
+#ifndef UPDATER_HOST_TEST
   UpdateNotice notice = {0};
   snprintf(notice.message, sizeof notice.message, "%s", text);
   if (sceKernelSendNotificationRequest(0, &notice, sizeof notice, 0) != 0)
@@ -112,6 +107,7 @@ static int launch_title(const char* title) {
   if (!test_path(path, sizeof path, "test-launches")) return -1;
   FILE* file = fopen(path, "a");
   if (file) { fputs("launch\n", file); fclose(file); }
+  if (env_int("UPDATER_REFUSE_LAUNCH", 0)) return -1;
   // <control>/test-no-start: the launched build never opens.
   if (test_path(path, sizeof path, "test-no-start") && access(path, F_OK) == 0) return 0;
   if (!test_path(path, sizeof path, "test-running")) return -1;
@@ -145,7 +141,14 @@ static int launch_title(const char* title) {
 }
 #endif
 
-static void sleep_ms(int ms) { usleep((useconds_t)scaled(ms) * 1000u); }
+static void sleep_ms(int ms) {
+  int remaining = scaled(ms);
+  while (remaining > 0) {
+    int step = remaining > 500 ? 500 : remaining;
+    if (usleep((useconds_t)step * 1000u) != 0 && errno == EINTR) continue;
+    remaining -= step;
+  }
+}
 
 static char g_title[16], g_control[1024];
 
@@ -327,7 +330,8 @@ static int flag_set(const char* start, const char* end, const char* key) {
 
 // Whether ShadowMount+ has `image` mounted: 1 yes, 0 no (or it does not know the image), -1 no answer.
 // Image items are flat objects with "path" and "mounted" among their fields.
-static int image_mounted(const char* image) {
+static int image_state(const char* image, int *ready) {
+  if (ready) *ready = 0;
   int status = 0;
   char* reply = shadow_post("images", "{}", &status);
   if (!reply) return -1;
@@ -343,6 +347,8 @@ static int image_mounted(const char* image) {
     const char* end = strchr(value, '}');
     if (!end) break;
     if (flag_set(start, end, "mounted")) mounted = 1;
+    if (ready && flag_set(start, end, "complete") && flag_set(start, end, "source_available"))
+      *ready = 1;
   }
   free(reply);
   return mounted;
@@ -360,7 +366,7 @@ static void shadow_ask(const char* route, const char* body) {
 static const char* wait_released(const char* image) {
   int state = -1;
   for (int waited = 0; waited < RELEASE_WAIT_MS; waited += POLL_MS) {
-    if ((state = image_mounted(image)) == 0) return NULL;
+    if ((state = image_state(image, NULL)) == 0) return NULL;
     sleep_ms(POLL_MS);
   }
   if (state == -1) return "ShadowMount+ did not answer, so the image could not be checked";
@@ -368,7 +374,7 @@ static const char* wait_released(const char* image) {
   snprintf(body, sizeof body, "{\"title_id\":\"%s\"}", g_title);
   shadow_ask("games/unmount", body);
   for (int waited = 0; waited < UNMOUNT_WAIT_MS; waited += POLL_MS) {
-    if ((state = image_mounted(image)) == 0) return NULL;
+    if ((state = image_state(image, NULL)) == 0) return NULL;
     sleep_ms(POLL_MS);
   }
   return state == -1 ? "ShadowMount+ did not answer, so the image could not be checked"
@@ -411,10 +417,8 @@ static int send_all(int fd, const void* data, size_t length) {
   return 0;
 }
 
-// Reads GET /health from SaveGuard's loopback API. Returns 1 and the version/pid when reachable.
-static int health_info(char version[64], int* pid) {
-  if (version) version[0] = 0;
-  if (pid) *pid = -1;
+static int health_info(char version[64]) {
+  version[0] = 0;
   int fd = connect_local(agent_port(), 1500, 2500);
   if (fd < 0) return 0;
   const char* request = "GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
@@ -430,10 +434,11 @@ static int health_info(char version[64], int* pid) {
   }
   close(fd);
   buffer[used] = 0;
-  if (!strstr(buffer, "\"ok\":true")) return 0;
+  int code = 0;
+  if (sscanf(buffer, "HTTP/%*s %d", &code) != 1 || code != 200) return 0;
   const char* body = strstr(buffer, "\r\n\r\n");
-  body = body ? body + 4 : buffer;
-  if (version) {
+  if (!body || !strstr(body, "\"ok\":true") || !strstr(body, "\"service\":\"PS5 SaveGuard\"")) return 0;
+  {
     const char* key = strstr(body, "\"version\"");
     const char* colon = key ? strchr(key, ':') : NULL;
     const char* quote = colon ? strchr(colon, '"') : NULL;
@@ -445,107 +450,7 @@ static int health_info(char version[64], int* pid) {
       }
     }
   }
-  if (pid) {
-    const char* key = strstr(body, "\"pid\"");
-    const char* colon = key ? strchr(key, ':') : NULL;
-    if (colon) {
-      long value = strtol(colon + 1, NULL, 10);
-      if (value > 0 && value <= 0x7fffffffL) *pid = (int)value;
-    }
-  }
-  return 1;
-}
-
-// Asks an agent that supports the loopback-only restart endpoint to exit cleanly.
-static int request_agent_restart(void) {
-  int fd = connect_local(agent_port(), 1500, 2000);
-  if (fd < 0) return 0;
-  const char* request = "POST /agent/restart HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-  if (send_all(fd, request, strlen(request)) != 0) { close(fd); return 0; }
-  char buffer[512];
-  size_t used = 0;
-  for (;;) {
-    ssize_t got = recv(fd, buffer + used, sizeof buffer - 1 - used, 0);
-    if (got <= 0) break;
-    used += (size_t)got;
-    buffer[used] = 0;
-    if (used >= sizeof buffer - 1) break;
-  }
-  close(fd);
-  buffer[used] = 0;
-  int code = 0;
-  return sscanf(buffer, "HTTP/%*s %d", &code) == 1 && code == 200 && strstr(buffer, "\"restarting\":true");
-}
-
-// PS5 agents before 0.10.0 omit pid from /health. They were loaded by elfldr with
-// the generic process name "payload.elf". Only use this fallback when exactly one
-// other payload.elf exists besides this updater; otherwise refuse to guess.
-static int find_legacy_agent_pid(void) {
-#ifdef UPDATER_HOST_TEST
-  const char* configured = getenv("UPDATER_LEGACY_PID");
-  long pid = configured && *configured ? strtol(configured, NULL, 10) : -1;
-  return pid > 1 && pid <= 0x7fffffffL ? (int)pid : -1;
-#else
-  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
-  size_t length = 0;
-  if (sysctl(mib, 4, NULL, &length, NULL, 0) != 0 || length < sizeof(struct kinfo_proc)) return -1;
-  size_t capacity = length + length / 4 + 1024;
-  unsigned char* rows = malloc(capacity);
-  if (!rows) return -1;
-  if (sysctl(mib, 4, rows, &length, NULL, 0) != 0) { free(rows); return -1; }
-  int self = (int)getpid(), found = -1, matches = 0;
-  for (size_t at = 0; at + sizeof(int) <= length;) {
-    int record_size = 0;
-    memcpy(&record_size, rows + at, sizeof record_size);
-    if (record_size < 448 || at + (size_t)record_size > length) break;
-    int pid = 0;
-    memcpy(&pid, rows + at + 72, sizeof pid);
-    char name[32] = {0};
-    size_t room = (size_t)record_size - 447;
-    if (room > sizeof name - 1) room = sizeof name - 1;
-    memcpy(name, rows + at + 447, room);
-    at += (size_t)record_size;
-    if (pid <= 1 || pid == self || strcmp(name, "payload.elf") != 0) continue;
-    found = pid;
-    matches++;
-  }
-  free(rows);
-  return matches == 1 ? found : -1;
-#endif
-}
-
-// Ensures no old agent owns the service port before the installer starts the new one.
-static const char* stop_old_agent(void) {
-  char version[64];
-  int pid = -1;
-  if (!health_info(version, &pid)) return NULL; // nothing running: the installer may start the agent
-  note("stopping running agent %s (pid %d) for the installer", version, pid);
-  if (request_agent_restart()) {
-    for (int waited = 0; waited < 10000; waited += POLL_MS) {
-      if (!health_info(NULL, NULL)) return NULL;
-      sleep_ms(POLL_MS);
-    }
-  }
-  // Agents before 0.10.0 have no restart endpoint and no pid in /health.
-  if (pid <= 0) {
-    pid = find_legacy_agent_pid();
-    if (pid <= 0)
-      return "the running legacy agent could not be uniquely identified; close SaveGuard and restart the console to finish";
-    note("legacy agent has no pid in /health; found unique payload pid %d", pid);
-  }
-  note("agent has no restart endpoint; stopping pid %d", pid);
-  if (kill(pid, SIGTERM) != 0) return "the running old agent could not be stopped";
-  for (int waited = 0; waited < 5000; waited += POLL_MS) {
-    if (!health_info(NULL, NULL)) return NULL;
-    sleep_ms(POLL_MS);
-  }
-  note("old agent did not exit after SIGTERM; sending SIGKILL");
-  if (kill(pid, SIGKILL) != 0) return "the running old agent could not be stopped";
-  for (int waited = 0; waited < 5000; waited += POLL_MS) {
-    if (!health_info(NULL, NULL)) return NULL;
-    sleep_ms(POLL_MS);
-  }
-  return "the running old agent is still answering";
+  return version[0] != 0;
 }
 
 static int send_elf_to_loader(const char* path) {
@@ -568,10 +473,25 @@ static int send_elf_to_loader(const char* path) {
   return ok ? 0 : -1;
 }
 
-static int wait_agent_version(const char* version) {
+static int matching_agent(const char* version) {
+  char current[64];
+  return health_info(current) && !strcmp(current, version);
+}
+
+static int wait_install(const char *path, const char* version) {
+  char expected[96], reboot[96];
+  snprintf(expected, sizeof expected, "running:%s", version);
+  snprintf(reboot, sizeof reboot, "reboot:%s", version);
   for (int waited = 0; waited < 120000; waited += POLL_MS) {
-    char current[64];
-    if (health_info(current, NULL) && !strcmp(current, version)) return 1;
+    int fd = open(path, O_RDONLY);
+    if (fd >= 0) {
+      char receipt[100] = {0};
+      ssize_t n = read(fd, receipt, sizeof receipt - 1);
+      close(fd);
+      if (n <= 0) return 0;
+      if (!strcmp(receipt, reboot)) return 2;
+      return !strcmp(receipt, expected) && matching_agent(version);
+    }
     sleep_ms(POLL_MS);
   }
   return 0;
@@ -654,19 +574,30 @@ static int booted_as(const char* version) {
   return !strcmp(text, version);
 }
 
-static void relaunch_if(const Apply* apply) {
-  if (!apply->relaunch) return;
-  sleep_ms(SETTLE_MS);
-  // SaveGuard: ShadowMount+ scans asynchronously, so a swapped image can take a few seconds to be
-  // registered again. A single launch one second after the scan is refused; retry for up to ~40 s.
-  for (int attempt = 0; attempt < 20; ++attempt) {
-    if (title_running(g_title) || launch_title(g_title) == 0) {
-      note("opened the app again");
-      return;
+static int relaunch_if(const Apply* apply) {
+  if (!apply->relaunch || title_running(g_title)) return 1;
+  const char *image = apply->installer_mode ? "/data/homebrew/PS5-SaveGuard.exfat" : apply->target;
+  note("waiting 20 seconds before reopening the app");
+  sleep_ms(20000);
+  // Poll image availability, never the launch API. The images endpoint cannot
+  // guarantee title registration; a rejected launch stays a single attempt.
+  for (int waited = 0; waited < RELEASE_WAIT_MS; waited += POLL_MS) {
+    if (title_running(g_title)) return 1;
+    int ready = 0;
+    if (image_state(image, &ready) == 0 && ready) {
+      if (apply->installer_mode && !matching_agent(apply->version)) {
+        note("agent unavailable after countdown");
+        return 0;
+      }
+      if (title_running(g_title)) return 1;
+      if (launch_title(g_title) != 0) { note("single launch refused"); return 0; }
+      note("launch accepted");
+      return 1;
     }
-    sleep_ms(2000);
+    sleep_ms(POLL_MS);
   }
-  note("could not open the app again");
+  note("image not ready; leaving app closed");
+  return 0;
 }
 
 // Puts the old image back: the new one goes back to staging, so a later try needs no download.
@@ -686,7 +617,6 @@ static void roll_back(const Apply* apply, const char* why) {
   sync_parent(apply->target);
   shadow_ask("scan", "{\"force\":true}");
   result("rolledback", apply->version, why);
-  relaunch_if(apply);
 }
 
 static int update(void) {
@@ -720,25 +650,40 @@ static int update(void) {
         (long long)installer.st_size != apply.installer_size)
       problem = "the staged installer is missing or has the wrong size";
     note("full update %s with installer %s", apply.version, apply.installer);
-    if (!problem) problem = stop_old_agent();
+    char receipt[1100], request_path[1100];
+    if (!problem && (!control_path(receipt, sizeof receipt, "install-receipt.txt") ||
+                     !control_path(request_path, sizeof request_path, "install-request.txt") ||
+                     (unlink(receipt) && errno != ENOENT) || write_file(request_path, apply.version)))
+      problem = "could not prepare installer confirmation";
+    int requested = !problem;
     if (!problem && send_elf_to_loader(apply.installer) != 0)
       problem = "the installer could not be sent to the ELF loader";
     if (!problem) {
-      unlink(apply.installer);
-      if (!wait_agent_version(apply.version))
-        problem = "the installer did not start the expected agent version";
+      int state = wait_install(receipt, apply.version);
+      if (state == 2) {
+        unlink(request_path);
+        unlink(apply.installer);
+        result("reboot_required", apply.version, "old agent still running");
+        show_console_notice("SaveGuard files updated. Restart your PS5 and run SaveGuard via Payload Manager or autoload to activate the new agent.");
+        return 0;
+      }
+      if (!state) problem = "installation or agent version could not be confirmed";
     }
+    if (requested) unlink(request_path);
     if (problem) {
       result("failed", apply.version, problem);
-      relaunch_if(&apply);
+      show_console_notice("SaveGuard update failed. Check updater.log before retrying.");
       return 1;
     }
+    unlink(apply.installer);
     // The new agent is running. Tell the player before waiting to reopen the GUI.
-    show_console_notice(UPDATE_REOPEN_TOAST);
+    if (apply.relaunch && !title_running(g_title)) show_console_notice(UPDATE_REOPEN_TOAST);
+    if (!relaunch_if(&apply)) {
+      result("failed", apply.version, "installed but could not safely reopen");
+      show_console_notice("SaveGuard could not reopen automatically. Check the agent and open the app manually.");
+      return 1;
+    }
     result("applied", apply.version, "");
-    note("update finished; waiting 20 seconds before reopening the app");
-    sleep_ms(20000);
-    relaunch_if(&apply);
     return 0;
   }
   note("applying %s: %s -> %s", apply.version, apply.staged, apply.target);
@@ -747,7 +692,6 @@ static int update(void) {
   if (!problem) problem = wait_released(apply.target);
   if (problem) {
     result("refused", apply.version, problem);
-    relaunch_if(&apply);
     return 1;
   }
   // 2. The swap.
@@ -756,7 +700,6 @@ static int update(void) {
     char reason[200];
     snprintf(reason, sizeof reason, "the installed image could not be renamed: %s", strerror(errno));
     result("refused", apply.version, reason);
-    relaunch_if(&apply);
     return 1;
   }
   if (rename(apply.staged, apply.target) != 0) {
@@ -765,7 +708,6 @@ static int update(void) {
     rename(apply.previous, apply.target);
     sync_parent(apply.target);
     result("refused", apply.version, reason);
-    relaunch_if(&apply);
     return 1;
   }
   sync_parent(apply.target);
@@ -775,7 +717,10 @@ static int update(void) {
   if (control_path(booted, sizeof booted, "booted.txt")) unlink(booted);
   result("swapped", apply.version, "");
   // 3. The new build reports that it started.
-  relaunch_if(&apply);
+  if (!relaunch_if(&apply)) {
+    roll_back(&apply, "the new version could not be opened");
+    return 1;
+  }
   int waited = 0;
   while (!title_running(g_title)) {
     if (apply.relaunch && waited >= OPEN_WAIT_MS) {

@@ -31,13 +31,14 @@ SOURCES = [
     "sg_gamedb.c",
     "sg_native.c",
     "sg_saves.c",
+    "sg_profiles.c",
     "sg_activity.c",
     "sg_engine.c",
     "sg_rpc.c",
     "sg_http.c",
 ]
 
-LIBS = ["-lc", "-lkernel_sys", "-lSceLibcInternal", "-lz", "-lsqlite3", "-lm"]
+LIBS = ["-lc", "-lkernel_sys", "-lSceLibcInternal", "-lSceUserService", "-lz", "-lsqlite3", "-lm"]
 
 
 def main() -> int:

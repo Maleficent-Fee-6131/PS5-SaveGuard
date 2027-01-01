@@ -198,7 +198,7 @@ Result of `verify` (completed):
 
 ### `Backup` (backup object)
 
-All fields from [BACKUP_FORMAT.md](BACKUP_FORMAT.md) plus term field `payload_available` (bool). Required fields for the GUI: `backup_id`, `title_id`, `game_name`, `platform`, `user_id`, `created_at`, `session_minutes`, `size_bytes`, `destination`, `backup_type`, `protected`, `compressed`, `integrity_status`, `checksum`, `icon`.
+All fields from [BACKUP_FORMAT.md](BACKUP_FORMAT.md) plus term fields `payload_available` (bool) and `user_name` (local profile name or `null`, resolved at read time; not stored in `meta.json`). Required fields for the GUI: `backup_id`, `title_id`, `game_name`, `platform`, `user_id`, `created_at`, `session_minutes`, `size_bytes`, `destination`, `backup_type`, `protected`, `compressed`, `integrity_status`, `checksum`, `icon`.
 
 ### `ErrorObject`
 
@@ -358,7 +358,7 @@ Result:
       "has_save": true, "user_count": 1, "save_size_bytes": 100663296,
       "users": [
         {
-          "user_id": "user_00000001", "ps5_user_id": 1,
+          "user_id": "user_00000001", "user_name": "Daniel", "ps5_user_id": 1,
           "save_path": "/user/home/00000001/savedata_prospero/PPSA91003",
           "save_size_bytes": 100663296, "save_mtime": 1798536514, "platform": "PS5",
           "last_backup_id": "backup_000016", "last_backup_at": "2026-12-30T04:30:51Z",
@@ -370,7 +370,7 @@ Result:
     }
   ],
   "current_title_id": null,
-  "users": [{"user_id": "user_00000001", "ps5_user_id": 1, "game_count": 8}],
+  "users": [{"user_id": "user_00000001", "user_name": "Daniel", "ps5_user_id": 1, "game_count": 8}],
   "updated_at": "2026-12-30T09:30:51Z"
 }
 ```
@@ -381,7 +381,7 @@ Result:
 - **`concept_id`**: Concept ID of the main game from `param.json` or the title DB (empty if unknown). Several title IDs of the same main game (e.g. PS4/PS5 version or EU/JP version) share the `concept_id`; the GUI counts "Games" over unique `concept_id` (Fallback `title_id`).
 - **Display Name**: The console mode reads `localizedParameters.defaultLanguage` (Fallback `en-US`, `en-GB`, first language) and removes Bidi/Format characters; Save-only titles use the embedded title DB (`sg_title_db.c`). `get_backups`/`meta_api_json` also set `game_name` to this display name when serializing (Title DB → Appmeta → saved name).
 - `icon_url` is a path relative to the backend base URL. `icon_available` says if there is a cover (`/user/appmeta/<title_id>/icon0.png` or embedded cover of the title DB, console mode starting from 0.3.1); `GET /v1/icons/{title_id}` returns the image.
-- `last_backup_*`/`backup_count` per game refer to the latest backup over all profiles; per profile the values are additionally in `users[]`.
+- `last_backup_*`/`backup_count` per game refer to the latest backup over all profiles; per profile the values are additionally in `users[]`. `user_name` is the local PS5 profile name (read from the profile cache `online.json`, fallback `sceUserServiceGetUserName`) or `null` if unavailable; `user_id` remains the stable identifier for all requests.
 - `total_play_seconds` comes from the activity watcher of the payload (0 if (still) no account exists).
 - In console mode, Homebrew titles without `/user/appmeta` entry are not listed (e.g. Payload Manager); Save-only titles come from the embedded title DB (55 titles with names, `concept_id`, type and cover); only titles that are neither `appmeta` nor in the DB are called `"Game <title_id>"`. The first call can take some time by scanning `/user/appmeta` and `/user/home` (after that 60 s cached).
 - `system`/`image_backed` are in console mode `false`, `origin` is `"agent"` for app metadata titles.
@@ -601,17 +601,17 @@ The update check is not a backend RPC, but an HTTP(S) GET of the GUI to `config.
 
 ```json
 {
-  "tag_name": "v0.10.5",
+  "tag_name": "v0.10.6",
   "draft": false,
   "prerelease": false,
   "body": "Changes …",
   "assets": [
     {"name": "PS5-SaveGuard.exfat", "size": 67108864, "digest": "sha256:<64 hex>",
-     "browser_download_url": "https://github.com/…/releases/download/v0.10.5/PS5-SaveGuard.exfat"},
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.6/PS5-SaveGuard.exfat"},
     {"name": "saveguard_installer.elf", "size": 15074720, "digest": "sha256:<64 hex>",
-     "browser_download_url": "https://github.com/…/releases/download/v0.10.5/saveguard_installer.elf"},
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.6/saveguard_installer.elf"},
     {"name": "SHA256SUMS.txt", "size": 300,
-     "browser_download_url": "https://github.com/…/releases/download/v0.10.5/SHA256SUMS.txt"}
+     "browser_download_url": "https://github.com/…/releases/download/v0.10.6/SHA256SUMS.txt"}
   ]
 }
 ```
