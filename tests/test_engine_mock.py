@@ -203,6 +203,61 @@ class EngineMockTests(unittest.TestCase):
         self.assertEqual(item["backup_id"], op["result"]["backup_ids"][0])
         self.assertEqual(item["save_title_id"], "PPSA91003")
 
+    def test_save_folder_colliding_with_foreign_app_title_is_not_mixed(self):
+        app_id, save_id = "PPSA92901", "PPSA92902"
+        with self.adapter._lock:
+            self.adapter._apps[app_id] = {
+                "title_id": app_id, "name": "Collision Fixture", "platform": "PS5",
+                "origin": "pkg", "image_backed": False, "system": False,
+                "save_title_id": save_id, "installed": True, "game_version": "1.00",
+            }
+            for title, uid, size in ((save_id, 1, 4096), (app_id, 1, 8192), (app_id, 2, 16384)):
+                self.adapter._saves.append({
+                    "title_id": title, "user_id": uid, "user_key": f"user_{uid:08x}",
+                    "path": f"/user/home/{uid:08x}/savedata_prospero/{title}",
+                    "size": size, "mtime": 1700000000 + uid, "kind": "ps5", "platform": "PS5",
+                })
+        games = result(self.R("get_games"))["games"]
+        shown = [g for g in games if g["title_id"] in (app_id, save_id)]
+        # The colliding save folder must not create a second game or leak into user 2.
+        self.assertEqual(len(shown), 1)
+        game = shown[0]
+        self.assertEqual((game["title_id"], game["save_title_id"]), (app_id, save_id))
+        self.assertEqual(game["user_count"], 1)
+        self.assertEqual(game["save_size_bytes"], 4096)
+        self.assertEqual(game["users"][0]["user_id"], "user_00000001")
+        self.assertEqual(game["users"][0]["save_path"], f"/user/home/00000001/savedata_prospero/{save_id}")
+        catalog = self.svc.engine.get_catalog()
+        self.assertNotIn(save_id, catalog["games"])
+        self.assertNotIn(app_id, catalog["by_save_title"])
+        descendant = self.svc.engine._find_game(catalog, save_id)
+        self.assertEqual(descendant["title_id"], app_id)
+        op = self.backup_and_wait(app_id, user_id="user_00000001")
+        self.assertEqual(op["state"], "completed")
+        backup_id = op["result"]["backup_ids"][0]
+        meta = self.svc.store.get(backup_id)
+        self.assertEqual((meta["title_id"], meta["save_title_id"]), (app_id, save_id))
+        with zipfile.ZipFile(self.svc.store.payload_path(backup_id)) as zf:
+            saved = json.loads(zf.read("mock_save.json"))
+        self.assertEqual((saved["title_id"], saved["user_id"]), (save_id, 1))
+        # The colliding folder belongs to user 2, but there is no declared save for user 2.
+        self.assertEqual(error_code(self.R("create_backup", {"title_id": app_id, "user_id": "user_00000002"})), "E003")
+        # Restore uses the declared folder and path, not the colliding folder.
+        restore_calls = []
+        original_restore = self.adapter.restore_save_archive
+        def record_restore(save_title, save_path, uid, zip_path):
+            restore_calls.append((save_title, save_path, uid))
+            return original_restore(save_title, save_path, uid, zip_path)
+        self.adapter.restore_save_archive = record_restore
+        try:
+            rop = wait_op(self.svc, result(self.R("restore_backup", {"backup_id": backup_id, "user_id": "user_00000001"}))["operation_id"])
+        finally:
+            self.adapter.restore_save_archive = original_restore
+        self.assertEqual(rop["state"], "completed", rop)
+        self.assertEqual(restore_calls[0][0], save_id)
+        self.assertTrue(restore_calls[0][1].endswith("/savedata_prospero/" + save_id))
+        self.assertEqual(restore_calls[0][2], 1)
+
     # -- automatic / changed detection -------------------------------------
 
     def test_auto_backup_skips_unchanged_then_creates_after_new_session(self):

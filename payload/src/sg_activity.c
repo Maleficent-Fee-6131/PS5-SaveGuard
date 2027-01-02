@@ -74,6 +74,7 @@ static int g_initialized;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int64_t g_last_mono_us;
 static int64_t g_last_save_ts;
+static int g_no_pick;
 static int g_dirty;
 static sg_activity_start_cb g_start_cb;
 static sg_activity_end_cb g_end_cb;
@@ -81,14 +82,6 @@ static sg_activity_end_cb g_end_cb;
 void sg_activity_set_callbacks(sg_activity_start_cb on_start, sg_activity_end_cb on_end) {
     g_start_cb = on_start;
     g_end_cb = on_end;
-}
-
-static int title_id_valid(const char *s) {
-    for (int i = 0; i < 4; i++)
-        if (s[i] < 'A' || s[i] > 'Z') return 0;
-    for (int i = 4; i < 9; i++)
-        if (s[i] < '0' || s[i] > '9') return 0;
-    return s[9] == '\0';
 }
 
 static int list_title_procs(proc_item *out, int cap) {
@@ -127,7 +120,7 @@ static int list_title_procs(proc_item *out, int cap) {
             char tid[10];
             memcpy(tid, info.title_id, 9);
             tid[9] = '\0';
-            if (title_id_valid(tid) && strncmp(tid, "NPXS", 4) != 0) {
+            if (sg_activity_title_trackable(tid)) {
                 out[n].pid = ki->ki_pid;
                 snprintf(out[n].title_id, sizeof out[n].title_id, "%s", tid);
                 out[n].runtime_us = (uint64_t)ki->ki_runtime;
@@ -165,6 +158,7 @@ static void act_close_current_locked(int64_t now, char *title_out, size_t cap, l
 }
 
 static act_entry *find_or_create_locked(const char *title) {
+    if (!sg_activity_title_trackable(title)) return NULL;
     for (int i = 0; i < g_count; i++)
         if (strcmp(g_entries[i].title_id, title) == 0) return &g_entries[i];
     if (g_count >= ACT_MAX) return NULL;
@@ -179,6 +173,7 @@ static void save_state_locked(void) {
     sbuf_init(&b);
     for (int i = 0; i < g_count; i++) {
         act_entry *e = &g_entries[i];
+        if (!sg_activity_title_trackable(e->title_id)) continue;
         if (e->launches == 0 && e->total_seconds == 0) continue;
         sbuf_printf(&b, "%s %llu %llu %lld\n", e->title_id,
                     (unsigned long long)e->launches, (unsigned long long)e->total_seconds,
@@ -199,7 +194,7 @@ static void load_state_locked(void) {
         unsigned long long launches = 0, total = 0;
         long long last = 0;
         if (sscanf(line, "%31s %llu %llu %lld", tid, &launches, &total, &last) != 4) continue;
-        if (!title_id_valid(tid)) continue;
+        if (!sg_activity_title_trackable(tid)) continue;
         act_entry *e = &g_entries[g_count++];
         memset(e, 0, sizeof *e);
         snprintf(e->title_id, sizeof e->title_id, "%s", tid);
@@ -292,10 +287,22 @@ static void act_detect(void) {
 
     if (pick < 0) {
         if (g_current[0]) {
-            act_close_current_locked(wall, ev_title, sizeof ev_title, &ev_secs, 1);
-            ev_reason = "exit";
+            int still_present = 0;
+            for (int i = 0; i < n; i++)
+                if (!now[i].stopped && strcmp(now[i].title_id, g_current) == 0) { still_present = 1; break; }
+            /* A still-running game can briefly use less CPU than the activity
+             * threshold. Keep the session over one quiet poll, but end it
+             * after two consecutive quiet polls or when it disappears/stops. */
+            if (still_present && g_no_pick == 0) {
+                g_no_pick = 1;
+            } else {
+                g_no_pick = 0;
+                act_close_current_locked(wall, ev_title, sizeof ev_title, &ev_secs, 1);
+                ev_reason = "exit";
+            }
         }
     } else {
+        g_no_pick = 0;
         const char *title = now[pick].title_id;
         pid_t pid = now[pick].pid;
         if (g_current[0] && strcmp(g_current, title) == 0 && g_current_pid == pid) {
@@ -369,6 +376,7 @@ int sg_activity_json(sbuf *out) {
     int first = 1;
     for (int i = 0; i < g_count; i++) {
         act_entry *e = &g_entries[i];
+        if (!sg_activity_title_trackable(e->title_id)) continue;
         uint64_t total = e->total_seconds;
         int active = e->active && strcmp(e->title_id, current) == 0;
         if (e->active && now > e->session_started_ts) total += (uint64_t)(now - e->session_started_ts);

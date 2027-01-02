@@ -54,7 +54,7 @@ int sg_gamedb_set_compat(const char *source_title_id, const char *target_title_i
                          const char *limitations, const char *source, const char *tested_at,
                          int user_confirmed, const char *notes, sbuf *out);
 int sg_gamedb_compat_list_json(const char *title_id, sbuf *out);
-int sg_gamedb_compat_sync_export_json(sbuf *out);
+int sg_gamedb_compat_sync_export_json(long long after_id, sbuf *out);
 int sg_gamedb_compat_sync_apply_json(long long revision, const jval *accepted, const jval *entries, sbuf *out);
 
 /* Cover lookup: reads /data/PS5SaveGuard/covers/<title>.jpg|png first, then the DB blob

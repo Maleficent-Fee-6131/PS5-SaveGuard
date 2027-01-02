@@ -8,7 +8,7 @@ The installer checks two files. The **app image** contains the interface you see
 
 | Installer | Download size | Where the files come from |
 | --- | ---: | --- |
-| `saveguard_installer.elf` | 15,074,632 bytes | Embedded app and agent, no internet required |
+| `saveguard_installer.elf` | 15,091,320 bytes | Embedded app and agent, no internet required |
 
 The tested console used firmware 14.42, kstuff, an ELF loader at `127.0.0.1:9021` and ShadowMount+ at `127.0.0.1:10101`. The loader starts the agent. ShadowMount+ makes the app image available to the system.
 
@@ -57,7 +57,7 @@ The installer cleans up its own temporary files (`*.download`, `*.part`, `instal
 - **App** — The installer checks the regular file, exFAT boot sector (`EXFAT   ` and `0x55AA`), sector and cluster sizes, volume length, FAT, heap and root cluster. The file size must match the declared volume length in bytes. The root must contain `eboot.bin` and `sce_sys`.
 - **Agent** — The installer checks the ELF signature and SHA-256 against the saved or embedded hash.
 - **Updates** — The app updater records the new image size and hash in `update/applied.txt`. After a successful launch the new app writes `install.json`. This lets the installer recognize an updated image. A structurally valid legacy image without a manifest can be adopted on first use. A hash mismatch against both the existing manifest and embedded hash triggers repair.
-- **Embedded assets** — The installer embeds the 67,108,864-byte image and 5,099,608-byte agent compressed with zlib to about 12 MB and 2.9 MB. It verifies both after decompression. Log entries identify `installing PS5-SaveGuard.exfat (embedded)` and `installing saveguard_agent.elf (embedded)`. The installer contains no network code. The app offers an available update on its first start after the installation (see step 5); later app updates use the internet.
+- **Embedded assets** - The installer embeds the 67,108,864-byte image and 5,141,440-byte agent, compressed with zlib to about 12 MB and 2.9 MB (15,091,320-byte installer). It verifies both after decompression. Log entries identify `installing PS5-SaveGuard.exfat (embedded)` and `installing saveguard_agent.elf (embedded)`. The installer contains no network code. The app offers an available update on its first start after the installation (see step 5); later app updates use the internet.
 
 ## Build from source
 

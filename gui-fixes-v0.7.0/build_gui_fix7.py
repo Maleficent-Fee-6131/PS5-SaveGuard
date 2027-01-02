@@ -38,11 +38,19 @@ var fmtSaveTime = (sec) => { var n = Number(sec); if (!n) return "–"; return f
 var ymdNow = () => { var m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(fmtEpoch(Date.now())); return m ? m[3] + "-" + m[2] + "-" + m[1] : "1970-01-01"; };
 var PORT_HINT = "Bestätige, um SaveGuard zu schließen. Starte dann das Zielspiel und lade den Spielstand. Öffne SaveGuard danach erneut und melde das Ergebnis.";
 var portPath = (fs, base) => fs.dataDir + "/saveguard-last-port" + (!base || base === defaultBase ? "" : "-" + base.replace(/[^a-zA-Z0-9.]/g, "_")) + ".json";
-var readLastPort = (fs, path) => {
-if (!fs.exists(path)) return null;
-var v = JSON.parse(fs.readFile(path));
+var readLastPortState = (fs, path) => {
+if (!fs.exists(path)) return { value: null, corrupt: false };
+try {
+var raw = fs.readFile(path);
+var v = JSON.parse(raw);
 if (!v || typeof v !== "object" || Array.isArray(v) || (v.earlier != null && !Array.isArray(v.earlier))) throw Error();
-return v;
+return { value: v, corrupt: false };
+} catch (e) { return { value: null, corrupt: true }; }
+};
+var readLastPort = (fs, path) => {
+var st = readLastPortState(fs, path);
+if (st.corrupt) throw Error();
+return st.value;
 };
 var portKey = (v) => JSON.stringify([v.id, v.backup_id, v.backup_title_id, v.target_title_id, v.user_id, v.snapshot_dir, v.created_at]);
 var pendingPorts = (v) => v ? [...(v.earlier || []), v].filter(x => x && x.pending === true && typeof x.backup_id === "string" && x.backup_id && typeof x.backup_title_id === "string" && typeof x.target_title_id === "string" && x.backup_title_id && x.target_title_id && x.backup_title_id !== x.target_title_id) : [];
@@ -54,8 +62,10 @@ if (fs.readFile(p + ".tmp") !== s) throw Error();
 fs.rename(p + ".tmp", p);
 if (fs.readFile(p) !== s) throw Error();
 };
-var compatSyncHttp = async (url, payload, timeoutMs) => {
-var id = host().network.request(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "SaveGuard/" + APP_VERSION }, body: JSON.stringify(payload), maxBytes: 2 * 1024 * 1024 });
+var compatRequest = async (method, url, payload, timeoutMs) => {
+var opts = { method, headers: { Accept: "application/json", "User-Agent": "SaveGuard/" + APP_VERSION }, maxBytes: 2 * 1024 * 1024 };
+if (payload) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(payload); }
+var id = host().network.request(url, opts);
 var task = networkTask(id, "Http.request");
 var timer = null;
 try {
@@ -990,6 +1000,8 @@ for _k in ['Datenbank aktualisiert', 'Spieledatenbank nicht verfügbar.', 'Insta
 EXTRA_TR.update({'Wert nicht übernommen': ['Value not applied', 'Valeur non reprise', 'Valor no aplicado', 'Valore non applicato', 'Valor não aplicado', 'Waarde niet overgenomen', 'Wartość nie została przyjęta', 'Değer uygulanmadı', 'Значение не применено'], 'Zielstatus unbekannt': ['Target status unknown', 'État de la cible inconnu', 'Estado del destino desconocido', 'Stato destinazione sconosciuto', 'Estado do destino desconhecido', 'Doelstatus onbekend', 'Stan nośnika docelowego nieznany', 'Hedef durumu bilinmiyor', 'Состояние назначения неизвестно'], 'Zuletzt gültig: {0}': ['Last valid: {0}', 'Dernière valeur valide : {0}', 'Último valor válido: {0}', 'Ultimo valore valido: {0}', 'Último valor válido: {0}', 'Laatst geldig: {0}', 'Ostatnio poprawne: {0}', 'Son geçerli: {0}', 'Последнее действительное: {0}'], 'Nur {0} von {1} Sicherungen geprüft.': ['Only {0} of {1} backups checked.', 'Seules {0} sauvegardes sur {1} vérifiées.', 'Solo {0} de {1} copias comprobadas.', 'Solo {0} backup su {1} controllati.', 'Apenas {0} de {1} backups verificados.', 'Slechts {0} van {1} back-ups gecontroleerd.', 'Sprawdzono tylko {0} z {1} kopii.', '{1} yedekten yalnızca {0} tanesi kontrol edildi.', 'Проверено только {0} из {1} копий.'], 'Externe Sicherungen suchen': ['Find external backups', 'Rechercher des sauvegardes externes', 'Buscar copias externas', 'Cerca backup esterni', 'Procurar backups externos', 'Externe back-ups zoeken', 'Szukaj kopii zewnętrznych', 'Harici yedekleri ara', 'Искать внешние копии'], 'Externe Sicherungen gefunden: {0}': ['External backups found: {0}', 'Sauvegardes externes trouvées : {0}', 'Copias externas encontradas: {0}', 'Backup esterni trovati: {0}', 'Backups externos encontrados: {0}', 'Externe back-ups gevonden: {0}', 'Znaleziono kopie zewnętrzne: {0}', 'Harici yedek bulundu: {0}', 'Найдено внешних копий: {0}'], 'Keine externen Sicherungen gefunden.': ['No external backups found.', 'Aucune sauvegarde externe trouvée.', 'No se encontraron copias externas.', 'Nessun backup esterno trovato.', 'Nenhum backup externo encontrado.', 'Geen externe back-ups gevonden.', 'Nie znaleziono kopii zewnętrznych.', 'Harici yedek bulunamadı.', 'Внешние копии не найдены.'], 'Ältere geprüfte Version': ['Older verified version', 'Version vérifiée plus ancienne', 'Versión verificada anterior', 'Versione verificata precedente', 'Versão verificada mais antiga', 'Oudere geverifieerde versie', 'Starsza zweryfikowana wersja', 'Daha eski doğrulanmış sürüm', 'Более ранняя проверенная версия'], 'Letzter externer Erfolg: {0}': ['Last external success: {0}', 'Dernier succès externe : {0}', 'Último éxito externo: {0}', 'Ultimo successo esterno: {0}', 'Último sucesso externo: {0}', 'Laatste externe succes: {0}', 'Ostatni sukces zewnętrzny: {0}', 'Son harici başarı: {0}', 'Последний внешний успех: {0}']})
 EXTRA_TR.update({'Letzte geprüfte Kopie': ['Last verified copy', 'Dernière copie vérifiée', 'Última copia verificada', 'Ultima copia verificata', 'Última cópia verificada', 'Laatst geverifieerde kopie', 'Ostatnia zweryfikowana kopia', 'Son doğrulanmış kopya', 'Последняя проверенная копия'], 'Nächstes Ziel': ['Next target', 'Prochaine cible', 'Próximo destino', 'Prossima destinazione', 'Próximo destino', 'Volgend doel', 'Następny nośnik', 'Sonraki hedef', 'Следующее назначение'], 'Handlungsbedarf': ['Action needed', 'Action requise', 'Acción necesaria', 'Azione necessaria', 'Ação necessária', 'Actie nodig', 'Wymagane działanie', 'İşlem gerekli', 'Требуется действие'], 'Suchen und filtern': ['Search and filter', 'Rechercher et filtrer', 'Buscar y filtrar', 'Cerca e filtra', 'Procurar e filtrar', 'Zoeken en filteren', 'Szukaj i filtruj', 'Ara ve filtrele', 'Поиск и фильтр'], 'Suchbegriff': ['Search term', 'Terme de recherche', 'Término de búsqueda', 'Termine di ricerca', 'Termo de pesquisa', 'Zoekterm', 'Szukana fraza', 'Arama terimi', 'Поисковый запрос'], 'Probleme': ['Problems', 'Problèmes', 'Problemas', 'Problemi', 'Problemas', 'Problemen', 'Problemy', 'Sorunlar', 'Проблемы'], 'Datum': ['Date', 'Date', 'Fecha', 'Data', 'Data', 'Datum', 'Data', 'Tarih', 'Дата'], 'Name': ['Name', 'Nom', 'Nombre', 'Nome', 'Nome', 'Naam', 'Nazwa', 'Ad', 'Имя'], 'Filter zurücksetzen': ['Reset filter', 'Réinitialiser le filtre', 'Restablecer filtro', 'Reimposta filtro', 'Repor filtro', 'Filter wissen', 'Wyczyść filtr', 'Filtreyi sıfırla', 'Сбросить фильтр'], 'Treffer: {0} von {1}': ['Matches: {0} of {1}', 'Résultats : {0} sur {1}', 'Coincidencias: {0} de {1}', 'Corrispondenze: {0} di {1}', 'Correspondências: {0} de {1}', 'Treffers: {0} van {1}', 'Trafienia: {0} z {1}', 'Eşleşme: {1} / {0}', 'Совпадений: {0} из {1}'], "Filter aktiv – Aktionen für alle.": ["Filter active – actions for all.", "Filtre actif – actions pour tout.", "Filtro activo – acciones para todo.", "Filtro attivo – azioni per tutti.", "Filtro ativo – ações para todos.", "Filter actief – acties voor alles.", "Filtr aktywny – akcje dla wszystkich.", "Filtre etkin – işlemler herkes için.", "Фильтр – действия для всех."], 'Ziel': ['Target', 'Cible', 'Destino', 'Destinazione', 'Destino', 'Doel', 'Cel', 'Hedef', 'Назначение'], 'Leer': ['Empty', 'Vide', 'Vacío', 'Vuoto', 'Vazio', 'Leeg', 'Puste', 'Boş', 'Пусто']})
 EXTRA_TR["Portierungsdaten nicht gespeichert. Bitte erneut versuchen."] = ["Port data not saved. Please retry.", "Données de transfert non enregistrées. Réessayez.", "Datos de transferencia sin guardar. Vuelve a intentarlo.", "Dati di trasferimento non salvati. Riprova.", "Dados da transferência não guardados. Tenta novamente.", "Overdrachtsgegevens niet opgeslagen. Probeer opnieuw.", "Nie zapisano danych przenoszenia. Spróbuj ponownie.", "Aktarım verileri kaydedilmedi. Tekrar deneyin.", "Данные переноса не сохранены. Повторите попытку."]
+EXTRA_TR["Portierungsdatei beschädigt"] = ["Port file damaged", "Fichier de transfert endommagé", "Archivo de transferencia dañado", "File di trasferimento danneggiato", "Arquivo de transferência danificado", "Overdrachtsbestand beschadigd", "Plik transferu uszkodzony", "Aktarım dosyası bozuk", "Файл переноса повреждён"]
+EXTRA_TR["Sichern, neu beginnen"] = ["Back up, start over", "Sauver, recommencer", "Guardar, reiniciar", "Salva, ricomincia", "Guardar, recomeçar", "Opslaan, opnieuw", "Zapisz, od nowa", "Yedekle, yeniden", "Сохранить, заново"]
 EXTRA_TR["Hat der Spielstand im Zielspiel funktioniert?"] = ["Did the save work in the target game?", "La sauvegarde a-t-elle fonctionné dans le jeu cible ?", "¿Funcionó la partida en el juego de destino?", "Il salvataggio ha funzionato nel gioco di destinazione?", "O jogo guardado funcionou no jogo de destino?", "Werkte de opgeslagen voortgang in het doelspel?", "Czy zapis działał w grze docelowej?", "Kayıt hedef oyunda çalıştı mı?", "Сохранение заработало в целевой игре?"]
 EXTRA_TR["Inaktiv"] = ["Inactive", "Inactive", "Inactiva", "Inattiva", "Inativa", "Inactief", "Nieaktywna", "Etkin değil", "Неактивно"]
 EXTRA_TR["Aktiv ({0})"] = ["Active ({0})", "Active ({0})", "Activa ({0})", "Attiva ({0})", "Ativa ({0})", "Actief ({0})", "Aktywna ({0})", "Etkin ({0})", "Активно ({0})"]
@@ -1106,9 +1118,12 @@ const [portHidden, setPortHidden] = (0, import_react24.useState)(false);
 const diskPort = (0, import_react24.useRef)(null);
 const portFile = (0, import_react24.useRef)(portPath(FileSystem));
 const [lastPort, setLastPort] = (0, import_react24.useState)(() => {
-try { return diskPort.current = readLastPort(FileSystem, portFile.current); } catch { return undefined; }
+const st = readLastPortState(FileSystem, portFile.current);
+if (st.corrupt) return undefined;
+return diskPort.current = st.value;
 });
-const [portDirty, setPortDirty] = (0, import_react24.useState)(lastPort === undefined);
+const [portCorrupt, setPortCorrupt] = (0, import_react24.useState)(() => readLastPortState(FileSystem, portFile.current).corrupt);
+const [portDirty, setPortDirty] = (0, import_react24.useState)(() => readLastPortState(FileSystem, portFile.current).corrupt);
 const fbOffered = (0, import_react24.useRef)([]);
 const portError = t("Portierungsdaten nicht gespeichert. Bitte erneut versuchen.");
 const savePort = (v) => {
@@ -1121,13 +1136,31 @@ return true;
 } catch { setPortDirty(true); setMessage(portError); return false; }
 };
 const retryPort = () => {
+const st = readLastPortState(FileSystem, portFile.current);
+if (st.corrupt) {
+diskPort.current = undefined; setPortCorrupt(true); setLastPort(undefined); setPortDirty(true);
+setMessage(t("Portierungsdatei beschädigt"));
+return;
+}
+setPortCorrupt(false);
+if (lastPort === undefined) {
+diskPort.current = st.value; setLastPort(st.value); setPortDirty(false); setMessage("");
+return;
+}
 try {
-const disk = readLastPort(FileSystem, portFile.current);
-if (lastPort === undefined || JSON.stringify(disk) === JSON.stringify(lastPort)) {
-diskPort.current = disk; setLastPort(disk); setPortDirty(false);
+if (JSON.stringify(st.value) === JSON.stringify(lastPort)) {
+diskPort.current = st.value; setLastPort(st.value); setPortDirty(false);
 } else if (!savePort(lastPort)) return;
 setMessage("");
 } catch { setMessage(portError); }
+};
+const recoverPortFile = () => {
+try {
+const src = portFile.current;
+FileSystem.rename(src, src + ".corrupt-" + Date.now());
+if (FileSystem.exists(src)) throw Error();
+diskPort.current = null; setLastPort(null); setPortCorrupt(false); setPortDirty(false); setMessage("");
+} catch (e) { setMessage(t("Nicht gespeichert")); }
 };
 const [reSel, setReSel] = (0, import_react24.useState)(null);
 const [reChecks, setReChecks] = (0, import_react24.useState)({});
@@ -1941,8 +1974,17 @@ setConfirm({ method: "update_install", b: { backup_id: "__update__", game_name: 
 }, [confirm, port, portHidden, portDirty, busy, batch, planBusy, upd.status, upd.latest, settingsMenu, settingsPanel, customEdit, configBusy, data.status?.active_operation]);
 (0, import_react24.useEffect)(() => {
 if (!online || !data.games || portDirty || confirm || port || busy || batch || planBusy || mutation.current || settingsPanel || settingsMenu || customEdit || configBusy || data.status?.active_operation) return;
-const lp = pendingPorts(lastPort).find(x => !fbOffered.current.includes(portKey(x)));
+let lp = pendingPorts(lastPort).find(x => !fbOffered.current.includes(portKey(x)));
 if (!lp) return;
+if (lp.launches === null) {
+const count = data.games.find(g => g.title_id === lp.target_title_id)?.launches;
+if (Number.isSafeInteger(count) && count >= 0) {
+const fixed = { ...lp, launches: count };
+const updated = portKey(lastPort) === portKey(lp) ? fixed : { ...lastPort, earlier: lastPort.earlier.map(x => portKey(x) === portKey(lp) ? fixed : x) };
+if (!savePort(updated)) return;
+lp = fixed;
+}
+}
 fbOffered.current.push(portKey(lp));
 setPort({ record: lp, backup: { backup_id: lp.backup_id, title_id: lp.backup_title_id, user_id: lp.user_id || "", game_name: lp.gn || lp.backup_title_id }, phase: "done", target: { title_id: lp.target_title_id }, result: { slots_installed: lp.slots || 0, slots_total: lp.st || 0, mirrors_skipped: lp.ms || 0, target_overwritten: !!lp.ow, snapshot_dir: lp.snapshot_dir || "" } });
 }, [lastPort, online, data.games, confirm, port, busy, portDirty, batch, planBusy, settingsPanel, settingsMenu, customEdit, configBusy, data.status?.active_operation, upd.status]);
@@ -1971,10 +2013,15 @@ longClient.current = connect(base, token, 180000);
 setConnection({ base, token });
 resetConsoleState();
 portFile.current = portPath(FileSystem, base);
-try {
-diskPort.current = readLastPort(FileSystem, portFile.current);
-if (base !== connection.base) { fbOffered.current = []; setLastPort(diskPort.current); }
-} catch { setPortDirty(true); setLastPort(undefined); }
+{
+const st = readLastPortState(FileSystem, portFile.current);
+if (st.corrupt) {
+diskPort.current = undefined; setPortCorrupt(true); setLastPort(undefined); setPortDirty(true);
+} else {
+diskPort.current = st.value; setPortCorrupt(false); setPortDirty(false);
+if (base !== connection.base) { fbOffered.current = []; setLastPort(st.value); }
+}
+}
 setMessage(t("Verbindung wird hergestellt …"));
 refresh(true);
 };
@@ -2526,6 +2573,9 @@ if (targetGame && targetGame.running) { setPort((x) => x ? { ...x, error: t("Das
 const jobId = p.jobId, ep = connectionRevision.current;
 const params = { backup_id: p.backup.backup_id, target_title_id: p.target.title_id };
 if (p.overwrite) params.overwrite = true;
+const intent = { id: Date.now(), backup_id: p.backup.backup_id, backup_title_id: p.backup.title_id, target_title_id: p.target.title_id, user_id: p.backup.user_id || "", snapshot_dir: "", created_at: fmtEpoch(Date.now()), slots: 0, st: 0, ms: 0, ow: false, gn: p.backup.game_name || p.backup.name || p.backup.title_id, tn: (p.target && (p.target.name || p.target.canonical_name)) || p.target.title_id, pending: true, uncertain: true, launches: Number.isFinite(Number(targetGame?.launches)) ? Number(targetGame.launches) : 0 };
+intent.earlier = pendingPorts(diskPort.current).map(({ earlier, ...item }) => item);
+if (!savePort(intent)) { setMessage(portError); return; }
 mutation.current = true; setBusy(true); setMessage(t("Portierung läuft …"));
 setPort((x) => x && x.jobId === jobId ? { ...x, phase: "running", error: "", unknown: false, progress: { active: true, percent: 0, stage: "prepare", step: 0, total: 0 } } : x);
 let done = false;
@@ -2541,10 +2591,15 @@ try { r = await longClient.current("native_reregion_backup", params); } catch (e
 done = true; await poll.catch(() => {});
 if (callErr) throw callErr;
 if (ep !== connectionRevision.current || !mounted.current) return;
-const rec = { backup_id: p.backup.backup_id, backup_title_id: p.backup.title_id, target_title_id: p.target.title_id, user_id: r.user_id || p.backup.user_id || "", snapshot_dir: r.snapshot_dir || "", created_at: fmtEpoch(Date.now()), slots: r.slots_installed || 0, st: r.slots_total || 0, ms: r.mirrors_skipped || 0, ow: !!r.target_overwritten, gn: p.backup.game_name || p.backup.name || p.backup.title_id, tn: (p.target && (p.target.name || p.target.canonical_name)) || p.target.title_id, pending: true };
-rec.id = Date.now();
-rec.launches = targetGame?.launches ?? 0;
-rec.earlier = pendingPorts(diskPort.current).map(({ earlier, ...item }) => item);
+let freshLaunches = null;
+try {
+const freshGames = await client.current("get_games");
+const freshTarget = (freshGames?.games || []).find((g) => g.title_id === p.target.title_id);
+if (Number.isSafeInteger(freshTarget?.launches) && freshTarget.launches >= intent.launches) freshLaunches = freshTarget.launches;
+} catch (e) {}
+if (ep !== connectionRevision.current || !mounted.current) return;
+const rec = { ...intent, user_id: r.user_id || p.backup.user_id || intent.user_id, snapshot_dir: r.snapshot_dir || "", slots: r.slots_installed || 0, st: r.slots_total || 0, ms: r.mirrors_skipped || 0, ow: !!r.target_overwritten, pending: true, uncertain: false, launches: freshLaunches };
+rec.earlier = intent.earlier || [];
 fbOffered.current.push(portKey(rec));
 if (savePort(rec)) setMessage("");
 setPortHidden(false);
@@ -2553,11 +2608,15 @@ setPort((x) => x && x.jobId === jobId ? { ...x, record: rec, phase: "exit", resu
 done = true;
 const why = rpcReason(e), msg = reasonLabel(why, t);
 const unknown = !!(e && (e.code === "TIMEOUT" || /Zeitüberschreitung|TIMEOUT/i.test(why)));
-setPort((x) => x && x.jobId === jobId ? { ...x, phase: unknown ? "unknown" : "error", error: msg, progress: null, unknown } : x);
+const failedRec = { ...intent, uncertain: true };
+fbOffered.current.push(portKey(failedRec));
+savePort(failedRec);
+setPort((x) => x && x.jobId === jobId ? { ...x, phase: unknown ? "unknown" : "error", error: msg, progress: null, unknown, record: failedRec, result: null } : x);
 setMessage(msg);
 } finally { done = true; mutation.current = false; setSafe(() => setBusy(false)); refresh(true); }
 };
-const needsLaunch = p => p.record?.launches != null && !data.games?.some(g => g.title_id === p.record.target_title_id && g.launches > p.record.launches);
+// Legacy records omit launches. Explicit null requires a new baseline first.
+const needsLaunch = p => p.record?.launches !== undefined && (!Number.isSafeInteger(p.record.launches) || p.record.launches < 0 || !data.games?.some(g => g.title_id === p.record.target_title_id && Number.isSafeInteger(g.launches) && g.launches > p.record.launches));
 const submitPortCompat = async (statusVal) => {
 const p = portRef.current;
 if (!p?.record || !p.result || p.result._confirmed || mutation.current || portDirty || !online) return;
@@ -2576,7 +2635,7 @@ if (ep !== connectionRevision.current || !mounted.current) return;
 reChecksEpoch.current++; reChecksRef.current = {}; setReChecks({}); setReRefreshTick(v => v + 1);
 loadGdbInfo(true);
 }
-const upd = portKey(lastPort) === key ? { ...lastPort, pending: false, feedback: statusVal } : { ...lastPort, earlier: lastPort.earlier.filter(x => portKey(x) !== key) };
+const upd = portKey(lastPort) === key ? { ...lastPort, pending: false, feedback: statusVal, uncertain: false } : { ...lastPort, earlier: lastPort.earlier.filter(x => portKey(x) !== key) };
 savePort(upd);
 if (statusVal !== "untested") syncCompat();
 setPort((x) => x?.record === p.record ? { ...x, error: "", result: { ...x.result, _confirmed: statusVal } } : x);
@@ -2591,19 +2650,43 @@ const url = String(data.config.compat_sync_url).trim().replace(/\/+$/, "");
 if (!/^https?:\/\//.test(url)) return;
 compatSyncBusy.current = true;
 const ep = connectionRevision.current;
+const applyOut = async (out, accepted, entries) => {
+if (ep !== connectionRevision.current || !mounted.current) return false;
+const a = await longClient.current("apply_save_compatibility_sync", { revision: Number(out.revision), accepted: accepted || [], entries: entries || [] });
+if (ep !== connectionRevision.current || !mounted.current) return false;
+if (a && a.ok === false) throw Error();
+return true;
+};
 try {
-const exp = await longClient.current("export_save_compatibility_sync");
+let rejected = 0, after = 0, next = "";
+for (let g = 0; g < 100; g++) {
+const exp = await longClient.current("export_save_compatibility_sync", after ? { after_id: after } : {});
+if (ep !== connectionRevision.current || !mounted.current) return;
 const reports = (exp.reports || []).slice(0, 50);
-const res = await compatSyncHttp(url + "/v1/compat/sync", { reports });
+if (g && !reports.length) break;
+const res = await compatRequest("POST", url + "/v1/compat/sync", { reports, deletions: true });
 const out = JSON.parse(res.body);
 if (res.status < 200 || res.status >= 300 || !out.ok) throw Error();
-if (ep !== connectionRevision.current || !mounted.current) return;
-const applied = await longClient.current("apply_save_compatibility_sync", { revision: Number(out.revision), accepted: out.accepted, entries: out.entries });
-if (ep !== connectionRevision.current || !mounted.current) return;
-if (reports.length === 50 && applied.accepted && applied.pending) compatSyncAgain.current = true;
+if (!(await applyOut(out, out.accepted, g ? [] : out.entries))) return;
+rejected += (out.rejected || []).length;
+if (!g) next = out.next_cursor || "";
+const last = Number(exp.last_id);
+if (!(last > after) || reports.length < 50) break;
+after = last;
+}
+const cursors = new Set();
+while (next) {
+if (typeof next !== "string" || next.length > 2048 || cursors.has(next) || cursors.size >= 1000) throw Error();
+cursors.add(next);
+const res = await compatRequest("GET", url + "/v1/compat?limit=250&cursor=" + encodeURIComponent(next) + "&deletions=1", null);
+const out = JSON.parse(res.body);
+if (res.status < 200 || res.status >= 300 || !out.ok) throw Error();
+if (!(await applyOut(out, [], out.entries))) return;
+next = out.next_cursor || "";
+}
 reChecksEpoch.current++; reChecksRef.current = {}; setReChecks({}); setReRefreshTick(v => v + 1);
 loadGdbInfo(true);
-if (out.accepted.length < reports.length) throw Error();
+if (rejected > 0) setMessage("Sync: " + t("{0} fehlgeschlagen", rejected));
 } catch (e) { setMessage("Sync: " + t("Fehlgeschlagen")); } finally {
 compatSyncBusy.current = false;
 if (compatSyncAgain.current) { compatSyncAgain.current = false; syncCompat(); }
@@ -2718,7 +2801,13 @@ h(Button2, { title: t("Meldung schließen"), focusKey: "delRepClose", action: ()
 };
 const renderBanners = () => {
 const elems = [];
-if (portDirty) elems.push(h(Panel, { key: "portDisk", children: [
+if (portCorrupt) elems.push(h(Panel, { key: "portDiskCorrupt", children: [
+h(Tx, { tone: "danger", children: t("Portierungsdatei beschädigt") }),
+h(Tx, { size: "hint", children: portFile.current }),
+h(Button2, { title: t("Erneut versuchen"), focusKey: "portRetryDisk", action: retryPort }),
+h(Button2, { title: t("Sichern, neu beginnen"), focusKey: "portRecoverDisk", action: recoverPortFile })
+] }));
+else if (portDirty) elems.push(h(Panel, { key: "portDisk", children: [
 h(Tx, { tone: "danger", children: portError }),
 h(Button2, { title: t("Erneut versuchen"), focusKey: "portRetryDisk", action: retryPort })
 ] }));
@@ -3709,7 +3798,9 @@ if (p.error) body.push(h(Tx, { tone: "danger", size: "hint", children: p.error }
 if (unknown) body.push(h(Tx, { tone: "danger", size: "hint", children: t("Ergebnis unbekannt – bitte Status prüfen und nicht sofort wiederholen.") }));
 if (p.result) {
 const r = p.result;
-body.push(h(Tx, { tone: "accent", size: "section", children: t("Portierung abgeschlossen") }));
+const unclear = !!p.record?.uncertain;
+body.push(h(Tx, { tone: unclear ? "warning" : "accent", size: "section", children: t(unclear ? "Ergebnis unbekannt" : "Portierung abgeschlossen") }));
+if (unclear) body.push(h(Tx, { tone: "danger", size: "hint", children: t("Ergebnis unbekannt – bitte Status prüfen und nicht sofort wiederholen.") }));
 if (p.record?.created_at) body.push(h(Tx, { size: "hint", children: p.record.created_at }));
 body.push(hs(Tx, { size: "hint", children: [t("Slots installiert"), ": ", r.slots_installed, "/", r.slots_total, " · ", t("Mirrors übersprungen"), ": ", r.mirrors_skipped || 0, " · ", t("Ziel überschrieben"), ": ", r.target_overwritten ? t("Ja") : t("Nein")] }));
 if (r.snapshot_dir) body.push(hs(Tx, { size: "hint", children: [t("Snapshot"), ": ", r.snapshot_dir] }));
@@ -4029,14 +4120,18 @@ def _optimize_translations(text):
         if k not in packed and (_json.dumps(k, ensure_ascii=False)[1:-1] in rest):
             kept[k] = '|'.join(row)
     # Compress recurring words in translation values only. Keep keys untouched.
-    words = ['SaveGuard', 'backup', 'sauvegarde', 'salvataggio', 'destinazione']
-    unpack = 'function unpackRow(s){return s.replace(/~([0-4])/g,(_,i)=>'+_json.dumps(words)+'[i]).split("|")}'
+    words = ['destinazione', 'sauvegardes', 'salvataggio', 'sauvegarde', 'SaveGuard', 'backups',
+             'destino', 'console', 'partida', 'backup', 'copias', 'Backup', 'worden', 'saves',
+             'kopii', 'Title', 'gioco', 'copia', 'копии', 'save', 'back', 'niet', 'jogo',
+             'Back', 'game', 'jour', 'está', 'Solo']
+    unpack = 'function unpackRow(s){return s.replace(/~([0-9a-z])/g,(_,i)=>'+_json.dumps(words)+'[parseInt(i,36)]).split("|")}'
     for table in (packed, kept):
         for key, value in table.items():
             if '~' in value:
                 raise ValueError('Reserved translation marker in ' + key)
             for i, word in enumerate(words):
-                value = value.replace(word, '~' + str(i))
+                sym = '~' + (str(i) if i < 10 else chr(87 + i))
+                value = value.replace(word, sym)
             table[key] = value
     return (text[:ba] + _json.dumps(packed, ensure_ascii=False, separators=(',', ':'))
             + ';' + unpack + 'for(var __bk in translations) translations[__bk]=unpackRow(translations[__bk]);'

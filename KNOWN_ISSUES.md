@@ -1,12 +1,25 @@
 # Known limitations and untested functions
 
-State: **01.01.2027**, repository/package version **0.11.0**.
+State: **02.01.2027**, repository/package version **0.12.0 (release candidate)**.
+
+## 0.12.0
+
+- **Deployment:** apply the updated D1 schema before deploying the Worker. Only moderation events recorded with the new Worker can propagate to existing clients.
+
+- **Verified locally:** QA fixes cover the 15 findings from v0.11.0/v0.11.1 (`SG-001`–`SG-025`, including the new SG-026/027 follow-ups; see the QA reports). Python suite, Worker/SQLite tests, activity host test, GUI A/C suites (including the new QA regression script) and source-ZIP reproducibility are documented in the QA reports. Final hardware results are tracked separately; only FW 14.42 is available.
+- **Save folder collisions:** when an installed app declares save folder B but another save exists under the app's title ID A, the optional PC adapter ignores that unassigned folder A instead of merging its users into B. The native agent and GUI show only the declared folder. The additional folder remains untouched on the console.
+- **Activity detection:** `PPSA99187` is excluded before counting game sessions; stale self entries in `activity.txt` are ignored. Game detection remains CPU-based: a game below the activity threshold for two consecutive polls is treated as ended. Brief app launches/misses between polls can still be missed and a title with very low constant CPU use can be misclassified.
+- **Backup index:** dynamic instead of fixed at 1024 entries. Deferred automatic backups retry after a busy worker. Notes are limited to 300 Unicode code points and are not silently cut.
+- **Community sync:** no 5,000-entry snapshot cutoff; clients use cursor pagination and byte-safe request limits. Agent and Worker trim the same fields and count UTF-8 bytes. Worker accepts only known same-game PS5 pairs from the generated catalog, limits writes per client via D1 `sync_rate`, and supports moderation deletion only when `ADMIN_TOKEN` is configured. Public reports remain anonymous; production deployment and schema migration are separate from this local build.
+- **Re-Region feedback:** port intent is persisted before the native call; timeouts/restart show an uncertain-result warning; target launch counts are read freshly after success; corrupt pending files are preserved and recoverable.
+- **Remaining limits:** only 14.42 is physically tested. Launch detection is per Title ID across profiles; a brief launch between polls can be missed. Sync still requires the open GUI before 0.11.0 contract; old pending records without a launch counter remain answerable.
+- **Known older issues:** see the historical release sections below. Source ZIP now contains the required `gui-fixes-v0.4.0/PS5_SaveGuard_GUI_v0.4.0_Motion.exfat` and normalizes text line endings so CRLF/LF checkouts produce the same archive.
 
 ## 0.11.0
 
 - Only 14.42 has hardware coverage. Earlier targets **should work but untested**. See [verification](docs/reports/V0.11.0_TEST.md).
 - Launch detection is per Title ID across profiles; a brief launch between polls can be missed. Restart the target and let it load before reopening SaveGuard.
-- Community reports are anonymous. The last accepted report wins per version key. Sync requires the GUI, and the current snapshot has no pagination. See [sync limits](sync/README.md).
+- Community reports are anonymous. The last accepted report wins per version key. Sync requires the GUI. Snapshot pagination was added in the local 0.11.1 fixes; the published 0.11.0 Worker snapshot had no pagination. See [sync limits](sync/README.md).
 
 ## 0.10.6 release status (01.01.2027)
 

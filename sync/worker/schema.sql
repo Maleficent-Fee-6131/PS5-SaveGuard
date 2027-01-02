@@ -20,3 +20,18 @@ CREATE TABLE IF NOT EXISTS sync_meta (
 );
 
 INSERT OR IGNORE INTO sync_meta (id, revision) VALUES (1, 0);
+
+-- Only the public key and deletion revision survive moderation.
+CREATE TABLE IF NOT EXISTS compat_deletions (
+  source_title_id TEXT NOT NULL, target_title_id TEXT NOT NULL,
+  source_platform TEXT NOT NULL, target_platform TEXT NOT NULL,
+  tested_game_version TEXT NOT NULL, revision INTEGER NOT NULL,
+  PRIMARY KEY (source_title_id,target_title_id,source_platform,target_platform,tested_game_version)
+);
+
+-- Durable per-client write rate limit (only a salted hash of the client address is stored).
+CREATE TABLE IF NOT EXISTS sync_rate (
+  bucket TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL
+);

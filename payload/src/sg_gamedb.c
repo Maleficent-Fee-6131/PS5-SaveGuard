@@ -646,8 +646,9 @@ static int compat_lookup(const char *src, const char *dst, const char *splat, co
     const char *sql =
         "SELECT status,source,limitations,tested_game_version,edition,required_dlc,tested_at,notes FROM save_compatibility"
         " WHERE source_title_id=?1 AND target_title_id=?2 AND source_platform=?3 AND target_platform=?4"
-        " AND (tested_game_version=?5 OR tested_game_version='')"
-        " ORDER BY CASE WHEN tested_game_version=?5 THEN 0 ELSE 1 END, updated_at DESC LIMIT 1";
+        " AND trim(tested_game_version,char(9,10,11,12,13,32)) IN (trim(?5,char(9,10,11,12,13,32)),'')"
+        " ORDER BY CASE WHEN trim(tested_game_version,char(9,10,11,12,13,32))=trim(?5,char(9,10,11,12,13,32)) THEN 0 ELSE 1 END,"
+        " updated_at DESC,id DESC LIMIT 1";
     if (sqlite3_prepare_v2(db, sql, -1, &q, NULL) == SQLITE_OK && q) {
         sqlite3_bind_text(q, 1, src, -1, SQLITE_STATIC);
         sqlite3_bind_text(q, 2, dst, -1, SQLITE_STATIC);
@@ -889,7 +890,7 @@ int sg_gamedb_set_compat(const char *source_title_id, const char *target_title_i
     const char *sql =
         "INSERT INTO save_compatibility(source_title_id,target_title_id,source_platform,target_platform,source_region,target_region,"
         " tested_game_version,edition,required_dlc,status,limitations,source,tested_at,user_confirmed,notes,created_at,updated_at,sync_dirty,sync_rev)"
-        " VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?16,?17,0)"
+        " VALUES(?1,?2,?3,?4,?5,?6,trim(?7,char(9,10,11,12,13,32)),?8,?9,?10,?11,?12,?13,?14,?15,?16,?16,?17,0)"
         " ON CONFLICT(source_title_id,target_title_id,source_platform,target_platform,tested_game_version) DO UPDATE SET"
         " source_region=excluded.source_region,target_region=excluded.target_region,edition=excluded.edition,"
         " required_dlc=excluded.required_dlc,status=excluded.status,limitations=excluded.limitations,"
@@ -957,7 +958,7 @@ int sg_gamedb_compat_list_json(const char *title_id, sbuf *out) {
     const char *sql =
         "SELECT source_title_id,target_title_id,source_platform,target_platform,source_region,target_region,"
         " tested_game_version,edition,required_dlc,status,limitations,source,tested_at,user_confirmed,notes,created_at,updated_at"
-        " FROM save_compatibility WHERE (?1='' OR source_title_id=?1 OR target_title_id=?1) ORDER BY updated_at DESC, id DESC LIMIT 500";
+        " FROM save_compatibility WHERE (?1='' OR source_title_id=?1 OR target_title_id=?1) ORDER BY updated_at DESC, id DESC";
     sbuf_puts(out, "{\"available\":true,\"entries\":[");
     int first = 1;
     if (sqlite3_prepare_v2(db, sql, -1, &q, NULL) == SQLITE_OK && q) {
@@ -1124,46 +1125,67 @@ int sg_gamedb_install_update_file(const char *new_path, sbuf *out, char *errdet,
 
 /* ---- community compatibility sync ----------------------------------------- */
 
-static const char *sync_field(const jval *obj, const char *key) {
-    const char *v = sg_jstr(sg_jget(obj, key));
-    return v ? v : "";
+static int sync_trim_copy(char *out, size_t cap, const char *in) {
+    if (!out || cap == 0) return -1;
+    if (!in) in = "";
+    const unsigned char *a = (const unsigned char *)in;
+    const unsigned char *b = a + strlen(in);
+    while (a < b && (*a == ' ' || *a == '\t' || *a == '\n' || *a == '\r' || *a == '\f' || *a == '\v')) a++;
+    while (b > a && (b[-1] == ' ' || b[-1] == '\t' || b[-1] == '\n' || b[-1] == '\r' || b[-1] == '\f' || b[-1] == '\v')) b--;
+    size_t n = (size_t)(b - a);
+    if (n + 1 > cap) return -1;
+    if (n) memcpy(out, a, n);
+    out[n] = '\0';
+    return 0;
 }
 
-static int sync_text_ok(const jval *obj, const char *key, int required, int maxlen) {
+/* Extract, trim and validate a JSON string using the same contract as the Worker:
+ * optional/required text, no control characters, measured in UTF-8 bytes. */
+static int sync_get_text(const jval *obj, const char *key, int required, size_t max_bytes,
+                         char *out, size_t cap) {
     const jval *v = sg_jget(obj, key);
-    if (!v || v->t == JV_NULL) return required ? 0 : 1;
+    if (!v || v->t == JV_NULL) {
+        if (required) return 0;
+        if (!out || cap == 0) return 0;
+        out[0] = '\0';
+        return 1;
+    }
     if (v->t != JV_STR) return 0;
-    size_t n = strlen(v->u.s);
-    if (required && n == 0) return 0;
-    return n <= (size_t)maxlen;
+    return sg_sync_text_normalize(out, cap, v->u.s, required, max_bytes) == 0;
 }
 
 static int sync_status_ok(const char *s) {
     return s && (strcmp(s, "confirmed") == 0 || strcmp(s, "incompatible") == 0);
 }
 
-int sg_gamedb_compat_sync_export_json(sbuf *out) {
+int sg_gamedb_compat_sync_export_json(long long after_id, sbuf *out) {
+    if (after_id < 0) after_id = 0;
     sqlite3 *db = NULL;
     if (compat_open(0, &db) != 0) {
-        sbuf_puts(out, "{\"available\":false,\"pending\":0,\"reports\":[]}");
+        sbuf_puts(out, "{\"available\":false,\"pending\":0,\"last_id\":0,\"reports\":[]}");
         return 0;
     }
     long long pending = scalar_ll(db, "SELECT COUNT(*) FROM save_compatibility WHERE sync_dirty=1 AND user_confirmed=1 AND status IN ('confirmed','incompatible')");
-    sbuf_printf(out, "{\"available\":true,\"pending\":%lld,\"reports\":[", pending);
+    sbuf_printf(out, "{\"available\":true,\"pending\":%lld,\"last_id\":%lld,\"reports\":[", pending, after_id);
     sqlite3_stmt *q = NULL;
     const char *sql =
-        "SELECT source_title_id,target_title_id,source_platform,target_platform,tested_game_version,edition,required_dlc,status,tested_at"
-        " FROM save_compatibility WHERE sync_dirty=1 AND user_confirmed=1 AND status IN ('confirmed','incompatible') ORDER BY id LIMIT 50";
+        "SELECT id,source_title_id,target_title_id,source_platform,target_platform,tested_game_version,edition,required_dlc,status,tested_at"
+        " FROM save_compatibility WHERE sync_dirty=1 AND user_confirmed=1 AND status IN ('confirmed','incompatible') AND id>?1 ORDER BY id LIMIT 50";
     int first = 1;
+    long long last_id = after_id;
     if (sqlite3_prepare_v2(db, sql, -1, &q, NULL) == SQLITE_OK && q) {
+        sqlite3_bind_int64(q, 1, after_id);
         while (sqlite3_step(q) == SQLITE_ROW) {
+            long long row_id = sqlite3_column_int64(q, 0);
+            if (row_id > last_id) last_id = row_id;
             if (!first) sbuf_putc(out, ','); first = 0;
             static const char *const cols[] = {"source_title_id", "target_title_id", "source_platform", "target_platform",
                 "tested_game_version", "edition", "required_dlc", "status", "tested_at"};
             sbuf_putc(out, '{');
             for (int i = 0; i < 9; ++i) {
-                char v[256];
-                copy_col(q, i, v, sizeof v);
+                char raw[512], v[512];
+                copy_col(q, i + 1, raw, sizeof raw);
+                if (sync_trim_copy(v, sizeof v, raw) != 0) snprintf(v, sizeof v, "%s", "");
                 if (i) sbuf_putc(out, ',');
                 sbuf_putc(out, '"'); sbuf_puts(out, cols[i]); sbuf_puts(out, "\":");
                 sbuf_append_json_string(out, v);
@@ -1173,7 +1195,23 @@ int sg_gamedb_compat_sync_export_json(sbuf *out) {
         sqlite3_finalize(q);
     }
     sqlite3_close(db);
+    /* Replace the initial last_id value with the maximum row id sent in this page. */
+    size_t pos = out->len;
+    (void)pos;
     sbuf_puts(out, "]}");
+    /* last_id was printed before queries; rewrite JSON prefix safely in a fresh buffer. */
+    if (last_id != after_id) {
+        sbuf fixed;
+        sbuf_init(&fixed);
+        char prefix[160];
+        snprintf(prefix, sizeof prefix, "{\"available\":true,\"pending\":%lld,\"last_id\":%lld,\"reports\":", pending, last_id);
+        sbuf_puts(&fixed, prefix);
+        /* Append the reports array payload from the original buffer. */
+        const char *start = strstr(out->data, "\"reports\":[");
+        if (start) sbuf_puts(&fixed, start + strlen("\"reports\":"));
+        sbuf_free(out);
+        *out = fixed;
+    }
     return 0;
 }
 
@@ -1181,25 +1219,33 @@ static int sync_find_row(sqlite3 *db, const char *src, const char *dst, const ch
                          const char *ver, int *id, int *dirty, long long *rev, char *status, size_t scap,
                          char *tested_at, size_t tacap, char *edition, size_t edcap, char *dlc, size_t dlcap) {
     sqlite3_stmt *q = NULL;
+    /* Compare the trimmed tested_game_version so legacy rows with surrounding whitespace
+     * still match the normalized Worker key. */
     const char *sql =
-        "SELECT id,sync_dirty,sync_rev,status,tested_at,edition,required_dlc FROM save_compatibility"
-        " WHERE source_title_id=?1 AND target_title_id=?2 AND source_platform=?3 AND target_platform=?4 AND tested_game_version=?5 LIMIT 1";
+        "SELECT id,sync_dirty,sync_rev,status,tested_at,edition,required_dlc,tested_game_version FROM save_compatibility"
+        " WHERE source_title_id=?1 AND target_title_id=?2 AND source_platform=?3 AND target_platform=?4"
+        " ORDER BY sync_dirty DESC,updated_at DESC,id DESC";
     int found = 0;
     if (sqlite3_prepare_v2(db, sql, -1, &q, NULL) == SQLITE_OK && q) {
         sqlite3_bind_text(q, 1, src, -1, SQLITE_STATIC);
         sqlite3_bind_text(q, 2, dst, -1, SQLITE_STATIC);
         sqlite3_bind_text(q, 3, splat, -1, SQLITE_STATIC);
         sqlite3_bind_text(q, 4, tplat, -1, SQLITE_STATIC);
-        sqlite3_bind_text(q, 5, ver, -1, SQLITE_STATIC);
-        if (sqlite3_step(q) == SQLITE_ROW) {
+        while (sqlite3_step(q) == SQLITE_ROW) {
+            char raw_ver[512], trimmed_ver[512];
+            copy_col(q, 7, raw_ver, sizeof raw_ver);
+            if (sync_trim_copy(trimmed_ver, sizeof trimmed_ver, raw_ver) != 0 || strcmp(trimmed_ver, ver) != 0)
+                continue;
             found = 1;
             *id = sqlite3_column_int(q, 0);
             *dirty = sqlite3_column_int(q, 1);
             *rev = sqlite3_column_int64(q, 2);
-            copy_col(q, 3, status, scap);
-            copy_col(q, 4, tested_at, tacap);
-            copy_col(q, 5, edition, edcap);
-            copy_col(q, 6, dlc, dlcap);
+            char raw[512];
+            copy_col(q, 3, raw, sizeof raw); sync_trim_copy(status, scap, raw);
+            copy_col(q, 4, raw, sizeof raw); sync_trim_copy(tested_at, tacap, raw);
+            copy_col(q, 5, raw, sizeof raw); sync_trim_copy(edition, edcap, raw);
+            copy_col(q, 6, raw, sizeof raw); sync_trim_copy(dlc, dlcap, raw);
+            break;
         }
         sqlite3_finalize(q);
     }
@@ -1220,44 +1266,66 @@ int sg_gamedb_compat_sync_apply_json(long long revision, const jval *accepted, c
     for (size_t i = 0; i < sg_jlen(accepted); ++i) {
         const jval *a = sg_jat(accepted, i);
         if (!a || a->t != JV_OBJ) { n_skipped++; continue; }
-        if (!sync_text_ok(a, "source_title_id", 1, 31) || !sync_text_ok(a, "target_title_id", 1, 31) ||
-            !sync_text_ok(a, "source_platform", 1, 15) || !sync_text_ok(a, "target_platform", 1, 15) ||
-            !sync_text_ok(a, "tested_game_version", 0, 63) || !sync_text_ok(a, "edition", 0, 63) ||
-            !sync_text_ok(a, "required_dlc", 0, 127) || !sync_text_ok(a, "tested_at", 0, 39)) { n_skipped++; continue; }
-        const char *src = sync_field(a, "source_title_id"), *dst = sync_field(a, "target_title_id");
-        const char *splat = sync_field(a, "source_platform"), *tplat = sync_field(a, "target_platform");
-        const char *ver = sync_field(a, "tested_game_version"), *ed = sync_field(a, "edition");
-        const char *dlc = sync_field(a, "required_dlc"), *st = sync_field(a, "status"), *ta = sync_field(a, "tested_at");
+        char src[64], dst[64], splat[32], tplat[32], ver[128], ed[128], dlc[256], st[32], ta[64];
+        if (!sync_get_text(a, "source_title_id", 1, 31, src, sizeof src) ||
+            !sync_get_text(a, "target_title_id", 1, 31, dst, sizeof dst) ||
+            !sync_get_text(a, "source_platform", 1, 15, splat, sizeof splat) ||
+            !sync_get_text(a, "target_platform", 1, 15, tplat, sizeof tplat) ||
+            !sync_get_text(a, "tested_game_version", 0, 63, ver, sizeof ver) ||
+            !sync_get_text(a, "edition", 0, 63, ed, sizeof ed) ||
+            !sync_get_text(a, "required_dlc", 0, 127, dlc, sizeof dlc) ||
+            !sync_get_text(a, "status", 1, 15, st, sizeof st) ||
+            !sync_get_text(a, "tested_at", 0, 39, ta, sizeof ta)) { n_skipped++; continue; }
         long long arev = sg_jint(sg_jget(a, "revision"), 0);
         if (!sync_status_ok(st) || arev <= 0 || arev > revision) { n_skipped++; continue; }
-        int id = 0, dirty = 0; long long oldrev = 0;
-        char lstatus[32] = "", lta[64] = "", led[80] = "", ldlc[160] = "";
-        if (sync_find_row(db, src, dst, splat, tplat, ver, &id, &dirty, &oldrev, lstatus, sizeof lstatus, lta, sizeof lta, led, sizeof led, ldlc, sizeof ldlc)
-            && dirty == 1 && arev >= oldrev && strcmp(lstatus, st) == 0 && strcmp(lta, ta) == 0 && strcmp(led, ed) == 0 && strcmp(ldlc, dlc) == 0) {
-            sqlite3_stmt *u = NULL;
-            if (sqlite3_prepare_v2(db, "UPDATE save_compatibility SET sync_dirty=0,sync_rev=?1 WHERE id=?2 AND sync_dirty=1", -1, &u, NULL) != SQLITE_OK || !u) { rc = -4; goto fail; }
-            sqlite3_bind_int64(u, 1, arev);
-            sqlite3_bind_int(u, 2, id);
-            if (sqlite3_step(u) != SQLITE_DONE) { sqlite3_finalize(u); rc = -4; goto fail; }
-            n_accepted++;
-            sqlite3_finalize(u);
-        } else {
-            n_skipped++;
-        }
+        /* A Worker ACK can cover several identical legacy spellings. Match the
+         * entire public payload so a concurrent edit stays pending. */
+        sqlite3_stmt *u = NULL;
+        const char *ack_sql =
+            "UPDATE save_compatibility SET sync_dirty=0,sync_rev=?1 WHERE sync_dirty=1 AND user_confirmed=1 AND sync_rev<=?1"
+            " AND source_title_id=?2 AND target_title_id=?3 AND source_platform=?4 AND target_platform=?5"
+            " AND trim(tested_game_version,char(9,10,11,12,13,32))=?6 AND status=?7"
+            " AND trim(tested_at,char(9,10,11,12,13,32))=?8 AND trim(edition,char(9,10,11,12,13,32))=?9"
+            " AND trim(required_dlc,char(9,10,11,12,13,32))=?10";
+        if (sqlite3_prepare_v2(db, ack_sql, -1, &u, NULL) != SQLITE_OK) { rc = -4; goto fail; }
+        sqlite3_bind_int64(u, 1, arev);
+        const char *fields[] = {src,dst,splat,tplat,ver,st,ta,ed,dlc};
+        for (int k = 0; k < 9; k++) sqlite3_bind_text(u, k+2, fields[k], -1, SQLITE_STATIC);
+        if (sqlite3_step(u) != SQLITE_DONE) { sqlite3_finalize(u); rc = -4; goto fail; }
+        sqlite3_finalize(u);
+        if (sqlite3_changes(db)) n_accepted++; else n_skipped++;
     }
 
     for (size_t i = 0; i < sg_jlen(entries); ++i) {
         const jval *e = sg_jat(entries, i);
         if (!e || e->t != JV_OBJ) { n_skipped++; continue; }
-        if (!sync_text_ok(e, "source_title_id", 1, 31) || !sync_text_ok(e, "target_title_id", 1, 31) ||
-            !sync_text_ok(e, "source_platform", 1, 15) || !sync_text_ok(e, "target_platform", 1, 15) ||
-            !sync_text_ok(e, "tested_game_version", 0, 63) || !sync_text_ok(e, "edition", 0, 63) ||
-            !sync_text_ok(e, "required_dlc", 0, 127) || !sync_text_ok(e, "tested_at", 0, 39)) { n_skipped++; continue; }
-        const char *src_id = sync_field(e, "source_title_id"), *dst_id = sync_field(e, "target_title_id");
-        const char *rplat = sync_field(e, "source_platform"), *rtplat = sync_field(e, "target_platform");
-        const char *ver = sync_field(e, "tested_game_version"), *ed = sync_field(e, "edition");
-        const char *dlc = sync_field(e, "required_dlc"), *st = sync_field(e, "status"), *ta = sync_field(e, "tested_at");
+        char src_id[64], dst_id[64], rplat[32], rtplat[32], ver[128], ed[128], dlc[256], st[32], ta[64];
+        if (!sync_get_text(e, "source_title_id", 1, 31, src_id, sizeof src_id) ||
+            !sync_get_text(e, "target_title_id", 1, 31, dst_id, sizeof dst_id) ||
+            !sync_get_text(e, "source_platform", 1, 15, rplat, sizeof rplat) ||
+            !sync_get_text(e, "target_platform", 1, 15, rtplat, sizeof rtplat) ||
+            !sync_get_text(e, "tested_game_version", 0, 63, ver, sizeof ver) ||
+            !sync_get_text(e, "edition", 0, 63, ed, sizeof ed) ||
+            !sync_get_text(e, "required_dlc", 0, 127, dlc, sizeof dlc) ||
+            !sync_get_text(e, "status", 1, 15, st, sizeof st) ||
+            !sync_get_text(e, "tested_at", 0, 39, ta, sizeof ta)) { n_skipped++; continue; }
         long long erev = sg_jint(sg_jget(e, "revision"), 0);
+        if (!strcmp(st, "deleted") && erev > 0 && erev <= revision &&
+            !strcmp(rplat, "PS5") && !strcmp(rtplat, "PS5")) {
+            sqlite3_stmt *del = NULL;
+            const char *sql = "DELETE FROM save_compatibility WHERE source='community_sync' AND sync_dirty=0"
+                " AND sync_rev>0 AND sync_rev<?1 AND source_title_id=?2 AND target_title_id=?3"
+                " AND source_platform='PS5' AND target_platform='PS5'"
+                " AND trim(tested_game_version,char(9,10,11,12,13,32))=?4";
+            if (sqlite3_prepare_v2(db, sql, -1, &del, NULL) != SQLITE_OK) { rc = -4; goto fail; }
+            sqlite3_bind_int64(del, 1, erev);
+            sqlite3_bind_text(del, 2, src_id, -1, SQLITE_STATIC);
+            sqlite3_bind_text(del, 3, dst_id, -1, SQLITE_STATIC);
+            sqlite3_bind_text(del, 4, ver, -1, SQLITE_STATIC);
+            if (sqlite3_step(del) != SQLITE_DONE) { sqlite3_finalize(del); rc = -4; goto fail; }
+            sqlite3_finalize(del);
+            continue;
+        }
         if (!sync_status_ok(st) || erev <= 0 || erev > revision || strcmp(rplat, "PS5") != 0 || strcmp(rtplat, "PS5") != 0) { n_skipped++; continue; }
 
         pthread_mutex_lock(&g_lock);
@@ -1271,7 +1339,7 @@ int sg_gamedb_compat_sync_apply_json(long long revision, const jval *accepted, c
         }
         if (!found_db) { pthread_mutex_unlock(&g_lock); n_skipped++; continue; }
         int id = 0, dirty = 0; long long oldrev = 0;
-        char lstatus[32] = "", lta[64] = "", led[80] = "", ldlc[160] = "";
+        char lstatus[32] = "", lta[64] = "", led[128] = "", ldlc[256] = "";
         int exists = sync_find_row(db, src.title_id, dst.title_id, src.platform, dst.platform, ver,
                                    &id, &dirty, &oldrev, lstatus, sizeof lstatus, lta, sizeof lta, led, sizeof led, ldlc, sizeof ldlc);
         if (exists && (dirty == 1 || erev <= oldrev)) { pthread_mutex_unlock(&g_lock); n_skipped++; continue; }

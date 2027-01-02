@@ -16,6 +16,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,7 +55,7 @@ static int all_requested_copied(const sg_config *cfg, const sg_meta *m) {
 
 #define SG_BACKUPS_DIR SG_DATA_DIR "/backups"
 #define SG_STATE_FILE SG_DATA_DIR "/state.json"
-#define MAX_BACKUPS 1024
+#define BACKUP_INDEX_INITIAL 64
 #define MAX_JOBS 128
 #define JOB_QUEUE 8
 #define MAX_GAME_USERS 16
@@ -124,9 +125,28 @@ static const char *code_msg(const char *code) {
 /* repository state                                                    */
 /* ------------------------------------------------------------------ */
 
-static sg_meta g_backups[MAX_BACKUPS];
+static sg_meta *g_backups;
 static int g_nbackups;
+static int g_backups_cap;
 static pthread_mutex_t g_meta_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Grow the in-memory backup index as needed; there is no fixed 1024-entry cap.
+ * Caller holds g_meta_lock (or runs during single-threaded startup). */
+static int backups_reserve_locked(int need) {
+    if (need <= g_backups_cap) return 0;
+    if (need < 0) return -1;
+    int cap = g_backups_cap > 0 ? g_backups_cap : BACKUP_INDEX_INITIAL;
+    while (cap < need) {
+        if (cap > INT_MAX / 2) { cap = need; break; }
+        cap *= 2;
+    }
+    if ((size_t)cap > SIZE_MAX / sizeof(sg_meta)) return -1;
+    sg_meta *grown = (sg_meta *)realloc(g_backups, sizeof(sg_meta) * (size_t)cap);
+    if (!grown) return -1;
+    g_backups = grown;
+    g_backups_cap = cap;
+    return 0;
+}
 
 static int g_paused;
 static int g_next_job_seq = 1;
@@ -193,13 +213,12 @@ static int cmp_meta_desc(const sg_meta *a, const sg_meta *b) {
 static int meta_write_file_at(const char *path, const sg_meta *m) {
     sbuf b;
     sbuf_init(&b);
-    sbuf_putc(&b, '\n');
     sg_meta_json(&b, m);
-    /* sg_meta_json writes "{...}" at the end; remove leading newline by shifting */
-    memmove(b.data, b.data + 1, b.len - 1);
-    b.len -= 1;
-    b.data[b.len] = '\0';
-    sbuf_putc(&b, '\n');
+    if (sbuf_putc(&b, '\n') != 0) {
+        sbuf_free(&b);
+        errno = ENOMEM;
+        return -1;
+    }
     int rc = sg_write_file_atomic(path, b.data, b.len, 0644);
     sbuf_free(&b);
     return rc;
@@ -262,7 +281,10 @@ static void load_backups_from_disk(void) {
             continue;
         }
         if (strncmp(de->d_name, "backup_", 7) != 0) continue;
-        if (g_nbackups >= MAX_BACKUPS) break;
+        if (backups_reserve_locked(g_nbackups + 1) != 0) {
+            sg_log_add("error", "backup_index_memory", "Could not grow backup index in memory", NULL);
+            break;
+        }
         char mp[700];
         snprintf(mp, sizeof mp, SG_BACKUPS_DIR "/%s/meta.json", de->d_name);
         char *txt = read_file_text(mp, 128 * 1024, NULL);
@@ -336,7 +358,7 @@ typedef struct {
     char game_version[64];
     char backup_type[16];
     char trigger[24];
-    char note[320];
+    char note[SG_NOTE_BUF];
     int session_minutes;
     int restore_uid_valid;
     uint32_t target_uid;
@@ -351,6 +373,10 @@ static pthread_cond_t g_jobs_cond = PTHREAD_COND_INITIALIZER;
 static int g_job_queue[JOB_QUEUE];
 static int g_qhead, g_qtail, g_qcount;
 static int g_active_slot = -1;
+#define AUTO_PENDING_MAX 8
+static sg_job g_pending_auto[AUTO_PENDING_MAX];
+static int g_pending_auto_n;
+static int auto_backup_defer(const sg_job *tmpl);
 
 static const char *op_state_str(op_state s) {
     switch (s) {
@@ -522,6 +548,74 @@ static int job_submit(const sg_job *tmpl, char out_id[24], sg_err *err) {
     return 0;
 }
 
+/* Persist an automatic-backup trigger that could not be queued because the job queue
+ * was full or a restore recovery blocked submissions. Replaced per title/trigger. */
+static int auto_backup_defer(const sg_job *tmpl) {
+    pthread_mutex_lock(&g_jobs_lock);
+    for (int i = 0; i < g_pending_auto_n; i++) {
+        if (strcmp(g_pending_auto[i].title_id, tmpl->title_id) == 0 &&
+            strcmp(g_pending_auto[i].trigger, tmpl->trigger) == 0) {
+            g_pending_auto[i] = *tmpl;
+            g_pending_auto[i].used = 0;
+            pthread_mutex_unlock(&g_jobs_lock);
+            return 1;
+        }
+    }
+    if (g_pending_auto_n >= AUTO_PENDING_MAX) {
+        pthread_mutex_unlock(&g_jobs_lock);
+        return 0;
+    }
+    g_pending_auto[g_pending_auto_n] = *tmpl;
+    g_pending_auto[g_pending_auto_n].used = 0;
+    g_pending_auto_n++;
+    pthread_mutex_unlock(&g_jobs_lock);
+    return 1;
+}
+
+/* Retry deferred automatic backups in FIFO order whenever the worker is free. */
+static void flush_deferred_auto(void) {
+    for (;;) {
+        sg_job tmpl;
+        int have = 0;
+        pthread_mutex_lock(&g_jobs_lock);
+        if (g_pending_auto_n > 0) {
+            tmpl = g_pending_auto[0];
+            for (int i = 1; i < g_pending_auto_n; i++) g_pending_auto[i - 1] = g_pending_auto[i];
+            g_pending_auto_n--;
+            have = 1;
+        }
+        pthread_mutex_unlock(&g_jobs_lock);
+        if (!have) break;
+        sg_err err;
+        sg_err_clear(&err);
+        char op_id[24];
+        if (job_submit(&tmpl, op_id, &err) == 0) {
+            char det[360], msg[400];
+            snprintf(det, sizeof det,
+                     "{\"operation_id\":\"%s\",\"title_id\":\"%s\",\"trigger\":\"%s\",\"session_seconds\":%lld,\"deferred\":true}",
+                     op_id, tmpl.title_id, tmpl.trigger, tmpl.session_seconds);
+            snprintf(msg, sizeof msg, "Deferred automatic backup for %s queued", tmpl.game_name[0] ? tmpl.game_name : tmpl.title_id);
+            sg_log_add("info", "auto_backup_queued", msg, det);
+            continue;
+        }
+        if (strcmp(err.code, "E011") == 0) {
+            /* Still busy or recovery pending: keep at the front and retry after the next job. */
+            pthread_mutex_lock(&g_jobs_lock);
+            if (g_pending_auto_n < AUTO_PENDING_MAX) {
+                for (int i = g_pending_auto_n; i > 0; i--) g_pending_auto[i] = g_pending_auto[i - 1];
+                g_pending_auto[0] = tmpl;
+                g_pending_auto_n++;
+            }
+            pthread_mutex_unlock(&g_jobs_lock);
+            break;
+        }
+        char det[260], msg[300];
+        snprintf(det, sizeof det, "{\"title_id\":\"%s\",\"error_code\":\"%s\",\"deferred\":true}", tmpl.title_id, err.code);
+        snprintf(msg, sizeof msg, "Deferred automatic backup for %s failed to start", tmpl.title_id);
+        sg_log_add("error", "auto_backup_failed", msg, det);
+    }
+}
+
 static void job_set_progress(int slot, double percent, long long processed, long long total,
                              const char *stage, const char *message_key) {
     pthread_mutex_lock(&g_jobs_lock);
@@ -571,6 +665,7 @@ static void *job_worker(void *arg) {
         else if (kind == JK_RESTORE) run_restore_job(slot);
         else run_verify_job(slot);
         sg_save_io_unlock();
+        flush_deferred_auto();
     }
     return NULL;
 }
@@ -894,7 +989,8 @@ static void meta_api_json(sbuf *out, const sg_meta *m) {
         sbuf_puts(&tmp, ",\n  \"user_name\": null");
     }
     sbuf_printf(&tmp, ",\n  \"payload_available\": %s\n}", exists ? "true" : "false");
-    sbuf_append(out, tmp.data, tmp.len);
+    if (tmp.failed) out->failed = 1;
+    else sbuf_append(out, tmp.data, tmp.len);
     sbuf_free(&tmp);
 }
 
@@ -1461,6 +1557,10 @@ int sg_engine_backups_json(const char *title_id, const char *user_id, const char
     if (offset < 0) offset = 0;
     pthread_mutex_lock(&g_meta_lock);
     sg_meta *arr = g_nbackups > 0 ? (sg_meta *)malloc(sizeof(sg_meta) * (size_t)g_nbackups) : NULL;
+    if (g_nbackups && !arr) {
+        pthread_mutex_unlock(&g_meta_lock);
+        return -1;
+    }
     int n = 0;
     if (arr) {
         for (int i = 0; i < g_nbackups; i++) {
@@ -1491,7 +1591,7 @@ int sg_engine_backups_json(const char *title_id, const char *user_id, const char
     }
     sbuf_printf(out, "],\"total\":%d,\"offset\":%d,\"limit\":%d}", total, offset, limit);
     free(arr);
-    return 0;
+    return out->failed ? -1 : 0;
 }
 
 int sg_engine_progress_json(const char *operation_id, int limit, sbuf *out, sg_err *err) {
@@ -1943,7 +2043,11 @@ static int meta_is_newest_in_period_locked(const sg_meta *cand, int use_week) {
  * a replacement for the newest complete version and never consumed as retention quota. */
 static void prune_group(const char *title_id, const char *user_id, const sg_config *cfg) {
     pthread_mutex_lock(&g_meta_lock);
-    int idx[MAX_BACKUPS];
+    int *idx = g_nbackups > 0 ? (int *)malloc(sizeof(int) * (size_t)g_nbackups) : NULL;
+    if (!idx) {
+        pthread_mutex_unlock(&g_meta_lock);
+        return;
+    }
     int nv = 0;
     for (int i = 0; i < g_nbackups; i++) {
         if (strcmp(g_backups[i].title_id, title_id) == 0 && strcmp(g_backups[i].user_id, user_id) == 0 &&
@@ -1951,6 +2055,7 @@ static void prune_group(const char *title_id, const char *user_id, const sg_conf
             idx[nv++] = i;
     }
     if (nv <= 1) {
+        free(idx);
         pthread_mutex_unlock(&g_meta_lock);
         return;
     }
@@ -1965,6 +2070,7 @@ static void prune_group(const char *title_id, const char *user_id, const sg_conf
     }
     char *keep = (char *)calloc((size_t)nv, 1);
     if (!keep) {
+        free(idx);
         pthread_mutex_unlock(&g_meta_lock);
         return;
     }
@@ -1975,6 +2081,7 @@ static void prune_group(const char *title_id, const char *user_id, const sg_conf
     char (*rem_ids)[32] = (char (*)[32])calloc((size_t)nv, 32);
     if (!rem_ids) {
         free(keep);
+        free(idx);
         pthread_mutex_unlock(&g_meta_lock);
         return;
     }
@@ -1987,10 +2094,21 @@ static void prune_group(const char *title_id, const char *user_id, const sg_conf
         snprintf(rem_ids[nrem++], 32, "%s", m->backup_id);
     }
     /* delete mirror copies + repository folders */
+    int succeeded = 0;
     for (int r = 0; r < nrem; r++) {
         int gi = meta_find_locked(rem_ids[r]);
         if (gi < 0) continue;
         sg_meta *m = &g_backups[gi];
+        char dir[600];
+        backup_paths(rem_ids[r], dir, sizeof dir, NULL, 0, NULL, 0);
+        if (sg_remove_tree(dir) != 0) {
+            char det[96];
+            snprintf(det, sizeof det, "{\"backup_id\":\"%s\"}", rem_ids[r]);
+            sg_log_add("warning", "retention_delete_failed", "Could not remove old backup", det);
+            continue;
+        }
+        if (succeeded != r) memcpy(rem_ids[succeeded], rem_ids[r], sizeof rem_ids[r]);
+        succeeded++;
         {
             const char *paths[10]; int pn = 0;
             if (m->has_mirror) { paths[pn++] = m->mirror_path; paths[pn++] = m->mirror_metadata_path; }
@@ -2005,11 +2123,8 @@ static void prune_group(const char *title_id, const char *user_id, const sg_conf
                 }
             }
         }
-        char dir[600];
-        backup_paths(rem_ids[r], dir, sizeof dir, NULL, 0, NULL, 0);
-        if (sg_remove_tree(dir) != 0)
-            sg_log_add("warning", "retention_delete_failed", "Could not remove old backup", NULL);
     }
+    nrem = succeeded;
     /* compact g_backups */
     int outi = 0;
     for (int i = 0; i < g_nbackups; i++) {
@@ -2040,6 +2155,7 @@ static void prune_group(const char *title_id, const char *user_id, const sg_conf
     }
     free(rem_ids);
     free(keep);
+    free(idx);
     pthread_mutex_unlock(&g_meta_lock);
 }
 
@@ -2054,10 +2170,10 @@ static int backup_one(int slot, const sg_game_entry *game, const char *user_key,
     (void)slot;
     (void)uid;
     pthread_mutex_lock(&g_meta_lock);
-    int full = g_nbackups >= MAX_BACKUPS;
+    int reserve_rc = backups_reserve_locked(g_nbackups + 1);
     pthread_mutex_unlock(&g_meta_lock);
-    if (full) {
-        sg_err_set(err, "E002", "backup_index_full", "Backup index full", "{\"limit\":1024}");
+    if (reserve_rc != 0) {
+        sg_err_set(err, "E099", "backup_index_memory", "Not enough memory for backup index", NULL);
         return -1;
     }
     if (sg_activity_is_running(game->title_id) ||
@@ -2186,8 +2302,10 @@ static int backup_one(int slot, const sg_game_entry *game, const char *user_key,
 
     /* remember in memory */
     pthread_mutex_lock(&g_meta_lock);
-    if (g_nbackups < MAX_BACKUPS) g_backups[g_nbackups++] = meta;
-    else sg_log_add("error", "backup_index_full", "Backup index full, backup exists only on the drive", NULL);
+    if (backups_reserve_locked(g_nbackups + 1) == 0)
+        g_backups[g_nbackups++] = meta;
+    else
+        sg_log_add("error", "backup_index_memory", "Backup index could not grow in memory; backup exists only on the drive", NULL);
     pthread_mutex_unlock(&g_meta_lock);
 
     /* metadata copy next to the mirror archive (non fatal). The staging folder was
@@ -2278,8 +2396,13 @@ static int update_meta_copy(sg_meta *m) {
     pthread_mutex_lock(&g_meta_lock);
     int idx = meta_find_locked(m->backup_id);
     if (idx >= 0) {
-        g_backups[idx] = *m;
-        meta_persist_locked(&g_backups[idx]);
+        /* Jobs hold snapshots across I/O. Only protect_backup owns this field. */
+        m->protected_ = g_backups[idx].protected_;
+        if (meta_persist_locked(m) == 0) g_backups[idx] = *m;
+        else {
+            sg_log_add("warning", "metadata_write_failed", "Could not save backup metadata", NULL);
+            idx = -1;
+        }
     }
     pthread_mutex_unlock(&g_meta_lock);
     return idx >= 0 ? 0 : -1;
@@ -2322,7 +2445,10 @@ static int import_one_mirror(const char *vol_path, const char *dest_id, const ch
     if (!valid_backup_id_name(id)) return 0;
     int existing = meta_find_locked(id);
     if (existing >= 0 && backup_payload_exists(id)) return 0;
-    if (existing < 0 && g_nbackups >= MAX_BACKUPS) return 0;
+    if (existing < 0 && backups_reserve_locked(g_nbackups + 1) != 0) {
+        sg_log_add("error", "backup_index_memory", "Could not grow backup index during import", NULL);
+        return 0;
+    }
     char jsonpath[900], zippath[900], finaldir[700];
     snprintf(jsonpath, sizeof jsonpath, "%s/PS5SaveGuard/%s/%s/%s", vol_path, title_dir, user_dir, json_name);
     snprintf(zippath, sizeof zippath, "%s/PS5SaveGuard/%s/%s/%s.zip", vol_path, title_dir, user_dir, id);
@@ -2499,7 +2625,7 @@ static void run_backup_job(int slot) {
         sg_log_add("info", "compression_setting_ignored",
                    "compression=false is unsupported. Archives always use ZIP compression.", NULL);
     }
-    char title_in[64] = "", backup_type[16] = "", trigger[24] = "", note[320] = "";
+    char title_in[64] = "", backup_type[16] = "", trigger[24] = "", note[SG_NOTE_BUF] = "";
     char tusers[MAX_GAME_USERS][24];
     int tcount = 0, only_changed = 0, auto_users = 0, session_minutes = 0, notify = 1;
     pthread_mutex_lock(&g_jobs_lock);
@@ -2911,7 +3037,13 @@ static void run_verify_job(int slot) {
     sbuf_putc(&warnings, ']');
     snprintf(meta.integrity_status, sizeof meta.integrity_status, "verified");
     sg_iso_time(sg_now_ts(), meta.last_verified_at);
-    update_meta_copy(&meta);
+    if (update_meta_copy(&meta) != 0) {
+        sbuf_free(&mres);
+        sbuf_free(&warnings);
+        sg_err_set(&err, "E099", "internal_error", "Could not save verification metadata", NULL);
+        job_finish(slot, 0, NULL, &err);
+        return;
+    }
     {
         char det[1200];
         snprintf(det, sizeof det, "{\"backup_id\":\"%s\",\"mirror_status\":\"%s\",\"mirrors\":%s,\"warnings\":%s}",
@@ -3144,7 +3276,8 @@ static void run_restore_job(int slot) {
     job_set_progress(slot, 90.0, total * 90 / 100, total, "post_restore", "post_restore_verify");
     sg_iso_time(sg_now_ts(), meta.restored_at);
     meta.restored_count = (meta.restored_count < 0 ? 0 : meta.restored_count) + 1;
-    update_meta_copy(&meta);
+    /* Restore has committed. A metadata warning must not suggest repeating it. */
+    int metadata_saved = update_meta_copy(&meta) == 0;
     job_set_progress(slot, 97.0, total * 97 / 100, total, "finalizing", "finalizing");
     {
         char det[400];
@@ -3164,6 +3297,7 @@ static void run_restore_job(int slot) {
     sbuf_append_json_string(&res, user_key);
     sbuf_puts(&res, ",\"save_path\":");
     sbuf_append_json_string(&res, save_path);
+    if (!metadata_saved) sbuf_puts(&res, ",\"warnings\":[\"restore_metadata_not_saved\"]");
     sbuf_puts(&res, ",\"restored\":true,\"safety_backup_id\":");
     if (safety_id[0]) sbuf_append_json_string(&res, safety_id);
     else sbuf_puts(&res, "null");
@@ -3200,8 +3334,8 @@ int sg_engine_create_backup(const char *title_id_in, const char *user_id,
         sg_err_set(err, "E003", "save_not_found", "Save not found", det);
         return -1;
     }
-    const char *note = note_in ? note_in : "";
-    if (strlen(note) > 300) {
+    char note[SG_NOTE_BUF];
+    if (sg_note_normalize(note, sizeof note, note_in ? note_in : "") != 0) {
         sg_err_set(err, "E099", "note_too_long", "Note too long", "{\"max_length\":300}");
         return -1;
     }
@@ -3608,7 +3742,11 @@ int sg_engine_repair_mirrors(const char *backup_id, sbuf *out, sg_err *err) {
         left++;
     }
     meta.mirror_error_count = left;
-    update_meta_copy(&meta);
+    if (update_meta_copy(&meta) != 0) {
+        sbuf_free(&warnings);
+        sg_err_set(err, "E099", "internal_error", "Could not save mirror metadata", NULL);
+        return -1;
+    }
     /* Refresh metadata files next to every reachable copy after the local meta was rewritten.
      * A metadata failure makes the result partial instead of claiming the copy is fully repaired. */
     int meta_failed = 0;
@@ -3633,8 +3771,9 @@ int sg_engine_repair_mirrors(const char *backup_id, sbuf *out, sg_err *err) {
             }
         }
     }
+    if (meta_failed && update_meta_copy(&meta) != 0)
+        append_json_str_item(&warnings, &nwarn, "Could not save mirror metadata");
     sbuf_putc(&warnings, ']');
-    if (meta_failed) update_meta_copy(&meta);
     {
         char det[700], msg[300];
         snprintf(msg, sizeof msg, "Backup copies repaired for %s", backup_id);
@@ -3692,6 +3831,13 @@ int sg_engine_delete_backup(const char *backup_id, sbuf *out, sg_err *err) {
         sg_err_set(err, "E011", "operation_already_active", "Operation already active", det);
         return -1;
     }
+    char dir[600];
+    backup_paths(backup_id, dir, sizeof dir, NULL, 0, NULL, 0);
+    if (sg_remove_tree(dir) != 0) {
+        pthread_mutex_unlock(&g_meta_lock);
+        sg_err_set(err, "E099", "internal_error", "Could not remove backup", NULL);
+        return -1;
+    }
     sbuf warnings;
     sbuf_init(&warnings);
     sbuf_putc(&warnings, '[');
@@ -3713,9 +3859,6 @@ int sg_engine_delete_backup(const char *backup_id, sbuf *out, sg_err *err) {
             }
         }
     }
-    char dir[600];
-    backup_paths(backup_id, dir, sizeof dir, NULL, 0, NULL, 0);
-    sg_remove_tree(dir);
     for (int i = gi; i < g_nbackups - 1; i++) g_backups[i] = g_backups[i + 1];
     g_nbackups--;
     pthread_mutex_unlock(&g_meta_lock);
@@ -3745,13 +3888,14 @@ int sg_engine_protect_backup(const char *backup_id, int protected_flag, sbuf *ou
         sg_err_set(err, "E006", "backup_not_found", "Damaged backup", det);
         return -1;
     }
-    g_backups[gi].protected_ = protected_flag ? 1 : 0;
-    if (meta_persist_locked(&g_backups[gi]) != 0) {
+    sg_meta m = g_backups[gi];
+    m.protected_ = protected_flag ? 1 : 0;
+    if (meta_persist_locked(&m) != 0) {
         pthread_mutex_unlock(&g_meta_lock);
         sg_err_set(err, "E099", "internal_error", "Could not save metadata", NULL);
         return -1;
     }
-    sg_meta m = g_backups[gi];
+    g_backups[gi] = m;
     pthread_mutex_unlock(&g_meta_lock);
     {
         char det[200];
@@ -3887,11 +4031,19 @@ void sg_engine_on_session_end(const char *title_id_in, long long session_seconds
     snprintf(trigger_s, sizeof trigger_s, "%s", tmpl.trigger);
     if (job_submit(&tmpl, op_id, &err) != 0) {
         if (strcmp(err.code, "E011") == 0) {
-            char det[220];
-            snprintf(det, sizeof det, "{\"title_id\":\"%s\",\"reason\":\"busy\"}", game.title_id);
-            char msg[300];
-            snprintf(msg, sizeof msg, "Skipped automatic backup for %s because another operation is active", game.name);
-            sg_log_add("warning", "auto_backup_skipped_busy", msg, det);
+            if (auto_backup_defer(&tmpl)) {
+                char det[260];
+                snprintf(det, sizeof det, "{\"title_id\":\"%s\",\"reason\":\"busy\",\"deferred\":true}", game.title_id);
+                char msg[300];
+                snprintf(msg, sizeof msg, "Deferred automatic backup for %s until the worker is free", game.name);
+                sg_log_add("warning", "auto_backup_deferred", msg, det);
+            } else {
+                char det[240];
+                snprintf(det, sizeof det, "{\"title_id\":\"%s\",\"reason\":\"deferred_queue_full\"}", game.title_id);
+                char msg[300];
+                snprintf(msg, sizeof msg, "Skipped automatic backup for %s: deferred queue full", game.name);
+                sg_log_add("warning", "auto_backup_skipped_busy", msg, det);
+            }
         } else {
             char det[260];
             snprintf(det, sizeof det, "{\"title_id\":\"%s\",\"error_code\":\"%s\"}", game.title_id, err.code);

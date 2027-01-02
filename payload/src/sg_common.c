@@ -12,6 +12,59 @@
 #include <unistd.h>
 
 /* ------------------------------------------------------------------ */
+/* Unicode-aware text limits                                           */
+/* ------------------------------------------------------------------ */
+
+static int sg_ascii_space(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+int sg_utf8_count_span(const char *s, size_t n) {
+    int count = 0;
+    for (size_t i = 0; i < n; i++)
+        if (((unsigned char)s[i] & 0xC0) != 0x80) count++;
+    return count;
+}
+
+static void sg_trim_span(const char *in, const char **start, size_t *len) {
+    if (!in) in = "";
+    const unsigned char *a = (const unsigned char *)in;
+    const unsigned char *b = a + strlen(in);
+    while (a < b && sg_ascii_space(*a)) a++;
+    while (b > a && sg_ascii_space(b[-1])) b--;
+    *start = (const char *)a;
+    *len = (size_t)(b - a);
+}
+
+int sg_note_normalize(char *out, size_t cap, const char *in) {
+    if (!out || cap == 0) return -1;
+    const char *start = NULL;
+    size_t len = 0;
+    sg_trim_span(in, &start, &len);
+    if (sg_utf8_count_span(start, len) > SG_NOTE_MAX_CHARS) return -1;
+    if (len + 1 > cap) return -1;
+    if (len) memcpy(out, start, len);
+    out[len] = '\0';
+    return 0;
+}
+
+int sg_sync_text_normalize(char *out, size_t cap, const char *in, int required, size_t max_bytes) {
+    if (!out || cap == 0) return -1;
+    const char *start = NULL;
+    size_t len = 0;
+    sg_trim_span(in, &start, &len);
+    if (required && len == 0) return -1;
+    if (len > max_bytes || len + 1 > cap) return -1;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)start[i];
+        if (c < 0x20 || c == 0x7f) return -1;
+    }
+    if (len) memcpy(out, start, len);
+    out[len] = '\0';
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* string buffer                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -19,20 +72,25 @@ void sbuf_init(sbuf *b) {
     b->data = NULL;
     b->len = 0;
     b->cap = 0;
+    b->failed = 0;
 }
 
 void sbuf_free(sbuf *b) {
     free(b->data);
     b->data = NULL;
     b->len = b->cap = 0;
+    b->failed = 0;
 }
 
 int sbuf_reserve(sbuf *b, size_t extra) {
-    if (b->len + extra + 1 <= b->cap) return 0;
-    size_t ncap = b->cap ? b->cap * 2 : 256;
-    while (ncap < b->len + extra + 1) ncap *= 2;
+    if (b->failed) return -1;
+    if (extra >= SIZE_MAX - b->len) { b->failed = 1; return -1; }
+    size_t required = b->len + extra + 1;
+    if (required <= b->cap) return 0;
+    size_t ncap = b->cap ? b->cap : 256;
+    while (ncap < required) ncap = ncap > SIZE_MAX / 2 ? required : ncap * 2;
     char *p = (char *)realloc(b->data, ncap);
-    if (!p) return -1;
+    if (!p) { b->failed = 1; return -1; }
     b->data = p;
     b->cap = ncap;
     return 0;
@@ -61,6 +119,7 @@ int sbuf_printf(sbuf *b, const char *fmt, ...) {
     int need = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
     if (need < 0) {
+        b->failed = 1;
         va_end(ap2);
         return -1;
     }

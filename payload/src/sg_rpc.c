@@ -226,7 +226,8 @@ static void do_get_backups(const jval *params, sbuf *res, sbuf *resp, const char
     if (title[0]) {
         for (char *p = title; *p; p++) *p = (char)toupper((unsigned char)*p);
     }
-    sg_engine_backups_json(title, user, integ, prot, dest, btype, limit, offset, res);
+    if (sg_engine_backups_json(title, user, integ, prot, dest, btype, limit, offset, res) != 0)
+        rpc_error_num(resp, id_json, -32603, "Internal error", "{\"reason\":\"backup_list_unavailable\"}");
     return;
 invalid:
     rpc_invalid_params(resp, id_json, err);
@@ -244,17 +245,26 @@ static void do_create_backup(const jval *params, sbuf *res, sbuf *resp, const ch
         rpc_invalid_params(resp, id_json, "title_id must be a non-empty string");
         return;
     }
-    char user[32] = "", note[400] = "";
+    char user[32] = "", note[SG_NOTE_BUF] = "";
     int has_user = 0, has_note = 0;
     if (p_opt_str(params, "user_id", user, sizeof user, err, sizeof err, &has_user) != 0) goto invalid;
     if (has_user && !p_valid_user_key(user)) {
         snprintf(err, sizeof err, "user_id must follow the pattern user_xxxxxxxx");
         goto invalid;
     }
-    if (p_opt_str(params, "note", note, sizeof note, err, sizeof err, &has_note) != 0) goto invalid;
-    if (strlen(note) > 300) {
-        snprintf(err, sizeof err, "note must be at most 300 characters");
-        goto invalid;
+    {
+        const jval *nv = sg_jget(params, "note");
+        if (nv && nv->t != JV_NULL) {
+            if (nv->t != JV_STR || !nv->u.s) {
+                snprintf(err, sizeof err, "note must be a string");
+                goto invalid;
+            }
+            if (sg_note_normalize(note, sizeof note, nv->u.s) != 0) {
+                snprintf(err, sizeof err, "note must be at most 300 characters");
+                goto invalid;
+            }
+            has_note = 1;
+        }
     }
     const jval *uids = sg_jget(params, "user_ids");
     if (uids && uids->t == JV_NULL) uids = NULL;
@@ -599,9 +609,14 @@ static void do_gamedb_install_update(const jval *params, sbuf *res, sbuf *resp, 
 }
 
 static void do_compat_sync_export(const jval *params, sbuf *res, sbuf *resp, const char *id_json) {
+    static const char *const allowed[] = {"after_id"};
     char bad[160];
-    if (p_unknown_key(params, NULL, 0, bad, sizeof bad)) { rpc_invalid_params(resp, id_json, bad); return; }
-    sg_gamedb_compat_sync_export_json(res);
+    int after_id = 0;
+    if (p_unknown_key(params, allowed, 1, bad, sizeof bad)) { rpc_invalid_params(resp, id_json, bad); return; }
+    if (r_opt_int(params, "after_id", 0, 0, 2147483647, &after_id, bad, sizeof bad) != 0) {
+        rpc_invalid_params(resp, id_json, bad); return;
+    }
+    sg_gamedb_compat_sync_export_json(after_id, res);
 }
 
 static void do_compat_sync_apply(const jval *params, sbuf *res, sbuf *resp, const char *id_json) {

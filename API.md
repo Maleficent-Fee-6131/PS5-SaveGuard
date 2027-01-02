@@ -65,7 +65,7 @@ See [ERROR_CODES.md](ERROR_CODES.md) for all codes, `message_key`s and HTTP stat
 | `-32700` | 400 | Body is not a valid JSON. |
 | `-32600` | 200 (or 413 with too big body) | No object, `jsonrpc` ≠ `"2.0"`, `method` lacked. |
 | `-32601` | 200 | Method unknown (also `mock.*` in live operation). |
-| `-32602` | 200 | `params` no object, unknown parameter, missing/false parameter type, `user_id` ≠ `user_xxxxxxxx`, `note` > 300 characters. |
+| `-32602` | 200 | `params` no object, unknown parameter, missing/false parameter type, `user_id` ≠ `user_xxxxxxxx`, `note` > 300 Unicode characters. |
 
 ## 2. Authentication (console mode = PS5 payload)
 
@@ -387,7 +387,7 @@ launch enables the feedback question; only the player's answer reports a test.
 - **Display Name**: The console mode reads `localizedParameters.defaultLanguage` (Fallback `en-US`, `en-GB`, first language) and removes Bidi/Format characters; Save-only titles use the embedded title DB (`sg_title_db.c`). `get_backups`/`meta_api_json` also set `game_name` to this display name when serializing (Title DB → Appmeta → saved name).
 - `icon_url` is a path relative to the backend base URL. `icon_available` says if there is a cover (`/user/appmeta/<title_id>/icon0.png` or embedded cover of the title DB, console mode starting from 0.3.1); `GET /v1/icons/{title_id}` returns the image.
 - `last_backup_*`/`backup_count` per game refer to the latest backup over all profiles; per profile the values are additionally in `users[]`. `user_name` is the local PS5 profile name (read from the profile cache `online.json`, fallback `sceUserServiceGetUserName`) or `null` if unavailable; `user_id` remains the stable identifier for all requests.
-- `total_play_seconds` comes from the activity watcher of the payload (0 if (still) no account exists).
+- `total_play_seconds` comes from the activity watcher of the payload (0 if (still) no account exists). SaveGuard's own title `PPSA99187` is never tracked, including legacy entries in `activity.txt`. A save folder whose ID equals an installed app title but is not that app's declared `save_title_id` is left unassigned; it is not merged into the app or duplicated as a second game. Backup and restore for the app use only `save_title_id`.
 - In console mode, Homebrew titles without `/user/appmeta` entry are not listed (e.g. Payload Manager); Save-only titles come from the embedded title DB (55 titles with names, `concept_id`, type and cover); only titles that are neither `appmeta` nor in the DB are called `"Game <title_id>"`. The first call can take some time by scanning `/user/appmeta` and `/user/home` (after that 60 s cached).
 - `system`/`image_backed` are in console mode `false`, `origin` is `"agent"` for app metadata titles.
 
@@ -458,7 +458,7 @@ Parameters:
 | `title_id` | String | Yes | Game Title ID (or Save Title ID as alias). |
 | `user_id` | String `user_xxxxxxxx` | yes | Just secure this profile. |
 | `user_ids` | List of `user_xxxxxxxx` | yes | Secure certain profiles (not together with `user_id`). |
-| `note` | String ≤ 300 characters | yes | Note in `meta.note`. |
+| `note` | String ≤ 300 Unicode characters | yes | Note in `meta.note`; surrounding ASCII whitespace is trimmed. Longer input returns `-32602`; it is never silently truncated. |
 | `notify` | Boolean | no (default `true`) | When `false`, the agent suppresses the system toasts for this manual backup job; GUI batch backups (`Alle sichern`) use `false` because progress is shown live in the app. Single manual and automatic backups keep `true`. |
 
 Without `user_id`/`user_ids` all profiles are secured with the save. Result immediately: `{"operation_id":"job_000010","state":"queued","title_id":"PPSA91001","users":["user_00000001"]}`. Progress over `get_progress`; at the end `operation.result` delivers the generated `backup_ids`.
@@ -653,10 +653,10 @@ agent still runs; read methods return `available:false`/empty results and `get_g
 | `get_game_details` | `title_id` | release, canonical game, titles (official/canonical) and variants |
 | `get_game_variants` | `title_id`, `limit?`, `offset?` | all releases of the same canonical game (`variants[]`) |
 | `check_reregion` | `source_title_id`, `target_title_id`, `tested_game_version?` | `status` (`identical_version`/`confirmed`/`partial`/`unknown`/`incompatible`/`unsupported`), rule reason, compatibility record, `transfer_supported` and `native_transfer`/`actions` (native PS5 same-game cross-region pairs: `native_reregion_available`; blocked pairs: `compatibility_incompatible`/`compatibility_unsupported`; non-candidates: `not_a_native_reregion_candidate`) |
-| `export_save_compatibility_sync` | none | returns explicit local reports awaiting upload (`reports`) and `pending` count |
-| `apply_save_compatibility_sync` | `revision` (server revision), `accepted` (server-acknowledged reports), `entries` (community entries) | marks acknowledged reports clean, imports newer community entries into `compat.sqlite`, returns counts and pending count |
+| `export_save_compatibility_sync` | `after_id?` (cursor from previous `last_id`) | returns up to 50 explicit local reports awaiting upload (`reports`), total `pending` count and the maximum row `last_id` in this page; call again with `after_id=last_id` to continue |
+| `apply_save_compatibility_sync` | `revision` (snapshot revision), `accepted` (server-acknowledged reports), `entries` (community entries) | marks matching reports clean, imports newer entries into `compat.sqlite`; `status: "deleted"` removes only older, clean `community_sync` rows for that key. Returns counts and pending count. |
 | `set_save_compatibility` | `source_title_id`, `target_title_id`, `status`, optional `tested_game_version`, `edition`, `required_dlc`, `limitations`, `source`, `tested_at`, `user_confirmed`, `notes` | upserts a local test record in `/data/PS5SaveGuard/gamedb/compat.sqlite` |
-| `get_save_compatibilities` | `title_id?` | stored compatibility records (separate user DB) |
+| `get_save_compatibilities` | `title_id?` | all stored compatibility records (separate user DB; no fixed 500-row cutoff) |
 | `reload_gamedb` | none | reopens the read-only database after replacing the file |
 | `install_gamedb_update` | none | validates `/data/PS5SaveGuard/gamedb/games.db.new` (SQLite quick check, required tables, schema version 1, non-empty version and counts), swaps it atomically into `games.db` keeping the old file as `games.db.bak`, reloads and returns `get_gamedb_info` data; on failure the old database is restored and `error.data.reason` identifies the step; `compat.sqlite` is never touched |
 | `clear_cover_cache` | none | removes files under `/data/PS5SaveGuard/covers` |

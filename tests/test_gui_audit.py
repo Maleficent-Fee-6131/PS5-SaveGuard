@@ -127,6 +127,19 @@ class GuiAuditTests(unittest.TestCase):
     def test_build_v011_suite_c(self):
         self._run_v011('C')
 
+    def test_qa_fix_regression_a(self):
+        self._run_qa_fixes('A')
+
+    def test_qa_fix_regression_c(self):
+        self._run_qa_fixes('C')
+
+    def _run_qa_fixes(self, variant):
+        pre = pathlib.Path(tempfile.gettempdir()) / 'opencode' / 'review_v030' / f'v070_gdb_{variant}.pre.js'
+        script = ROOT / 'tools' / 'gui_fix_regression_tests.cjs'
+        r = subprocess.run(['node', str(script), str(pre)], cwd=str(ROOT), capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
+        self.assertEqual(r.returncode, 0, f'QA fix regression {variant} failed:\n' + (r.stdout + r.stderr)[-6000:])
+        self.assertIn('RESULT 14 passed, 0 failed', r.stdout)
+
     def test_second_audit_probes_a(self):
         self._run_extra('A')
 

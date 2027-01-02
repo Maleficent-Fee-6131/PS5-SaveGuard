@@ -177,19 +177,23 @@ class BackupEngine:
             user_key = str(save.get("user_key") or user_key_from_ps5(int(save.get("user_id") or 0)))
             targets = by_save.get(save_title)
             if not targets:
-                if save_title not in games:
-                    games[save_title] = {
-                        "title_id": save_title,
-                        "save_title_id": save_title,
-                        "game_name": self._resolve_name(save_title),
-                        "platform": str(save.get("platform") or platform_from_title(save_title, save.get("kind"))),
-                        "origin": "save_only",
-                        "installed": False,
-                        "image_backed": False,
-                        "system": False,
-                        "users": {},
-                    }
-                    by_save[save_title] = [save_title]
+                if save_title in games:
+                    # This identifier belongs to an installed app that declares
+                    # another save folder. Never mix that save into the app's
+                    # folder or duplicate the app title. Leave it unassigned.
+                    continue
+                games[save_title] = {
+                    "title_id": save_title,
+                    "save_title_id": save_title,
+                    "game_name": self._resolve_name(save_title),
+                    "platform": str(save.get("platform") or platform_from_title(save_title, save.get("kind"))),
+                    "origin": "save_only",
+                    "installed": False,
+                    "image_backed": False,
+                    "system": False,
+                    "users": {},
+                }
+                by_save[save_title] = [save_title]
                 targets = by_save[save_title]
             for title_id in targets:
                 game = games[title_id]

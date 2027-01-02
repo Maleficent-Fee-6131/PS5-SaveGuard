@@ -32,6 +32,24 @@ ZIP_DATE = (2027, 1, 1, 0, 0, 0)
 ALWAYS_EXCLUDED_DIRS = {".git", "__pycache__", ".pytest_cache", "live-test-data", ".wrangler"}
 SOURCE_EXCLUDED_DIRS = ALWAYS_EXCLUDED_DIRS | {"backup_v0.1.1_fixed", "backup_v0.3.0_original", "gui-fixes-v0.3.0", "gui-fixes-v0.1.1", "obj", "obj-helpers"}
 SOURCE_EXCLUDED_SUFFIXES = (".pyc", ".zip", ".exfat")
+# The GUI build reads this base image; keep it in the source archive despite .exfat exclusion.
+SOURCE_REQUIRED_FILES = {"gui-fixes-v0.4.0/PS5_SaveGuard_GUI_v0.4.0_Motion.exfat"}
+TEXT_SUFFIXES = {
+    ".py", ".md", ".txt", ".js", ".mjs", ".cjs", ".json", ".c", ".h", ".sql",
+    ".toml", ".yaml", ".yml", ".xml", ".csv", ".gitignore", ".example", ".in",
+}
+TEXT_NAMES = {"VERSION", "LICENSE", ".gitignore"}
+
+
+def _is_text(path: Path) -> bool:
+    return path.suffix.lower() in TEXT_SUFFIXES or path.name in TEXT_NAMES
+
+
+def _zip_bytes(path: Path) -> bytes:
+    data = path.read_bytes()
+    if _is_text(path):
+        data = data.replace(b"\r\n", b"\n")
+    return data
 
 
 def sha256_file(path: Path) -> str:
@@ -42,26 +60,32 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _iter_files(root: Path, excluded_dirs: set[str], excluded_suffixes: tuple[str, ...]):
+def _iter_files(root: Path, excluded_dirs: set[str], excluded_suffixes: tuple[str, ...],
+                required_files: set[str] | None = None):
+    required_files = required_files or set()
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in excluded_dirs)
         for name in sorted(filenames):
-            if name.lower().endswith(excluded_suffixes):
+            path = Path(dirpath) / name
+            rel = path.relative_to(root).as_posix()
+            if name.lower().endswith(excluded_suffixes) and rel not in required_files:
                 continue
-            yield Path(dirpath) / name
+            yield path
 
 
-def _write_zip(zip_path: Path, root: Path, prefix: str, excluded_dirs: set[str], excluded_suffixes: tuple[str, ...]) -> int:
+def _write_zip(zip_path: Path, root: Path, prefix: str, excluded_dirs: set[str], excluded_suffixes: tuple[str, ...],
+               required_files: set[str] | None = None) -> int:
     count = 0
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
-        for path in _iter_files(root, excluded_dirs, excluded_suffixes):
+        for path in _iter_files(root, excluded_dirs, excluded_suffixes, required_files):
             arc = prefix + "/" + path.relative_to(root).as_posix()
             info = zipfile.ZipInfo(arc, date_time=ZIP_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            with path.open("rb") as src, zf.open(info, "w", force_zip64=True) as dst:
-                for chunk in iter(lambda: src.read(1024 * 1024), b""):
-                    dst.write(chunk)
+            data = _zip_bytes(path)
+            with zf.open(info, "w", force_zip64=True) as dst:
+                for start in range(0, len(data), 1024 * 1024):
+                    dst.write(data[start:start + 1024 * 1024])
             count += 1
     return count
 
@@ -121,6 +145,10 @@ def prepare(out_dir: Path) -> int:
         if not required.is_file():
             print(f"missing build output: {required}", file=sys.stderr)
             return 1
+    for rel in sorted(SOURCE_REQUIRED_FILES):
+        if not (ROOT / rel).is_file():
+            print(f"missing required source input: {ROOT / rel}", file=sys.stderr)
+            return 1
     out_dir.mkdir(parents=True, exist_ok=True)
     if unexpected_files(out_dir):
         return 1
@@ -128,7 +156,8 @@ def prepare(out_dir: Path) -> int:
     (out_dir / "saveguard_installer.elf").write_bytes(INSTALLER_ELF.read_bytes())
     names = ["PS5-SaveGuard.exfat", "saveguard_installer.elf"]
     source_zip = out_dir / f"PS5-SaveGuard-{VERSION}-source.zip"
-    source_count = _write_zip(source_zip, ROOT, f"PS5_SaveGuard_v{VERSION}", SOURCE_EXCLUDED_DIRS, SOURCE_EXCLUDED_SUFFIXES)
+    source_count = _write_zip(source_zip, ROOT, f"PS5_SaveGuard_v{VERSION}", SOURCE_EXCLUDED_DIRS,
+                              SOURCE_EXCLUDED_SUFFIXES, SOURCE_REQUIRED_FILES)
     names.append(source_zip.name)
     sums = write_sums(out_dir, names)
     report = {

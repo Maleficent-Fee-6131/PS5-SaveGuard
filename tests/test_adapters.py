@@ -317,13 +317,16 @@ class LiveReadOnlyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             svc = create_live_service(tmp, ps5upload_url=os.environ.get("SG_PS5UPLOAD_URL", "http://127.0.0.1:19113"))
             try:
-                res = svc.handle_request({"jsonrpc": "2.0", "id": 1, "method": "get_status", "params": {}})[1]["result"]
-                self.assertEqual(res["service"]["mode"], "live")
-                self.assertTrue(res["console"]["connected"], res["console"])
-                games = svc.handle_request({"jsonrpc": "2.0", "id": 2, "method": "get_games", "params": {}})[1]["result"]
-                self.assertGreater(len(games["games"]), 0)
-                storage = svc.handle_request({"jsonrpc": "2.0", "id": 3, "method": "get_storage_info", "params": {}})[1]["result"]
-                self.assertIn("destinations", storage)
+                res = svc.handle_request({"jsonrpc": "2.0", "id": 1, "method": "get_status", "params": {}})[1]
+                self.assertNotIn("error", res, f"live get_status failed: {res.get('error')}")
+                self.assertEqual(res["result"]["service"]["mode"], "live")
+                self.assertTrue(res["result"]["console"]["connected"], res["result"]["console"])
+                res = svc.handle_request({"jsonrpc": "2.0", "id": 2, "method": "get_games", "params": {}})[1]
+                self.assertNotIn("error", res, f"live get_games failed: {res.get('error')}")
+                self.assertGreater(len(res["result"]["games"]), 0)
+                res = svc.handle_request({"jsonrpc": "2.0", "id": 3, "method": "get_storage_info", "params": {}})[1]
+                self.assertNotIn("error", res, f"live get_storage_info failed: {res.get('error')}")
+                self.assertIn("destinations", res["result"])
             finally:
                 svc.stop()
 

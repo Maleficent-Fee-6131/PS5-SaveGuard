@@ -94,6 +94,35 @@ class ReleaseAssetTests(unittest.TestCase):
             self.assertNotIn("prefix/snapshot.zip", snap)
             self.assertNotIn("prefix/__pycache__/x.pyc", snap)
 
+    def test_source_zip_includes_required_base_and_normalizes_eol(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "gui-fixes-v0.4.0" / "PS5_SaveGuard_GUI_v0.4.0_Motion.exfat"
+            base.parent.mkdir(parents=True)
+            base.write_bytes(b"base-image")
+            (root / "README.md").write_bytes(b"line1\r\nline2\r\n")
+            (root / "bin.dat").write_bytes(b"\x00\r\n")
+            a = root / "a.zip"
+            prepare_release._write_zip(a, root, "prefix", prepare_release.SOURCE_EXCLUDED_DIRS,
+                                       prepare_release.SOURCE_EXCLUDED_SUFFIXES, prepare_release.SOURCE_REQUIRED_FILES)
+            with zipfile.ZipFile(a) as zf:
+                self.assertIn("prefix/gui-fixes-v0.4.0/PS5_SaveGuard_GUI_v0.4.0_Motion.exfat", zf.namelist())
+                self.assertEqual(zf.read("prefix/README.md"), b"line1\nline2\n")
+                self.assertEqual(zf.read("prefix/bin.dat"), b"\x00\r\n")
+                old = zf.read("prefix/README.md")
+            (root / "README.md").write_bytes(b"line1\nline2\n")
+            b = root / "b.zip"
+            prepare_release._write_zip(b, root, "prefix", prepare_release.SOURCE_EXCLUDED_DIRS,
+                                       prepare_release.SOURCE_EXCLUDED_SUFFIXES, prepare_release.SOURCE_REQUIRED_FILES)
+            self.assertEqual(a.read_bytes(), b.read_bytes())
+            self.assertEqual(old, b"line1\nline2\n")
+
+    def test_source_zip_contains_gui_base(self):
+        base = ROOT / "gui-fixes-v0.4.0" / "PS5_SaveGuard_GUI_v0.4.0_Motion.exfat"
+        self.assertTrue(base.is_file(), "required GUI base image present")
+        self.assertIn("gui-fixes-v0.4.0/PS5_SaveGuard_GUI_v0.4.0_Motion.exfat",
+                      prepare_release.SOURCE_REQUIRED_FILES)
+
 
 class CentralVersionTests(unittest.TestCase):
     def test_version_is_central_and_semver(self):

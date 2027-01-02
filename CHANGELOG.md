@@ -1,5 +1,16 @@
 # Version history
 
+## 0.12.0 - release candidate (unreleased)
+
+- **Activity and PC adapter:** the agent never counts SaveGuard's own application title (`PPSA99187`) or already persisted self entries as a game. A single low-CPU poll of a still-present game no longer ends its session; two consecutive quiet polls still close it. The optional Python PS5Upload adapter no longer crashes when a save folder has the ID of an installed app with a different declared save folder; unassigned folders are never merged and backup/restore use only the declared folder.
+- **Deletion protection:** failed writes leave protection unchanged. Background jobs preserve current protection. Failed folder deletion keeps the index entry and mirrors; list allocation failure returns an RPC error.
+- **Sync and feedback:** fixed invalid cursor responses, moderation races, snapshot revisions and normalized version acknowledgements. Added opt-in deletion markers for moderated community rows (apply the updated Worker schema first). Bounded cursor walks and skipped redundant empty uploads. An unreliable post-transfer counter requires a fresh baseline before rating.
+
+- **Backup index:** removed the fixed 1024-entry cap; the in-memory index grows dynamically. Automatic backups that cannot be queued because the worker is busy are deferred and retried after the current job. Notes accept up to 300 Unicode characters and are stored without silent truncation.
+- **Community sync:** export is cursor-paginated (`after_id`) and the GUI sends every pending page even when leading rows are rejected. Text fields use the same ASCII trim and UTF-8 byte limits in agent and Worker. The Worker validates real calendar dates, real UTF-8 body size, known same-game PS5 Title-ID pairs, adds a durable per-client D1 rate limit, paginates snapshots (`limit`/`cursor`), and provides an `ADMIN_TOKEN`-protected moderation delete route.
+- **Re-Region GUI:** the port intent is persisted before the native call, survives timeouts/process loss and is shown with an unknown-result warning after restart; the target launch baseline is read fresh after a successful install; corrupt `saveguard-last-port.json` is reported with retry and lossless backup/restart actions.
+- **Build/reproducibility:** source ZIP includes the required v0.4.0 base EXFAT and normalizes text line endings. Includes the changes from the unpublished 0.11.1 QA builds.
+
 ## 0.11.0 - 2027-01-01
 
 ### Firmware compatibility

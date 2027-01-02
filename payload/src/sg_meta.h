@@ -28,7 +28,7 @@ typedef struct {
     long long archive_entries;
     char source_fingerprint[80];
     char trigger[24];
-    char note[320];
+    char note[SG_NOTE_BUF];
     char last_verified_at[32];
     char restored_at[32];
     int restored_count;

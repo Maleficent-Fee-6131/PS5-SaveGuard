@@ -6,6 +6,10 @@ compatibility_date = "2026-12-31"
 #   npx wrangler d1 create saveguard-compat
 # Then copy the returned database_id here and apply schema.sql:
 #   npx wrangler d1 execute saveguard-compat --remote --file schema.sql
+# Optional moderation endpoint token (do not commit it):
+#   npx wrangler secret put ADMIN_TOKEN
+# Optional rate limit overrides are Worker variables, e.g. RATE_LIMIT=60,
+# RATE_WINDOW_SEC=600, RATE_SALT=...
 [[d1_databases]]
 binding = "DB"
 database_name = "saveguard-compat"

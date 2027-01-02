@@ -13,9 +13,16 @@
 #endif
 #define SG_API_VERSION "1.0"
 #define SG_AGENT_PORT 8799
+#ifndef SG_DATA_DIR
 #define SG_DATA_DIR "/data/PS5SaveGuard"
+#endif
 #define SG_TMP_DIR "/data/PS5SaveGuard/tmp"
 #define SG_TOKEN_FILE "/data/PS5SaveGuard/agent_token.txt"
+#ifndef SG_NOTE_MAX_CHARS
+#define SG_NOTE_MAX_CHARS 300
+#endif
+/* 300 UTF-8 code points can take up to 1200 bytes plus the terminator. */
+#define SG_NOTE_BUF 1216
 
 extern int klog_printf(const char *fmt, ...);
 #define SG_LOG(...) klog_printf("[SG] " __VA_ARGS__)
@@ -25,6 +32,7 @@ typedef struct {
     char *data;
     size_t len;
     size_t cap;
+    int failed; /* A partial serialization must never replace persisted state. */
 } sbuf;
 
 void sbuf_init(sbuf *b);
@@ -60,6 +68,14 @@ int sg_path_under_sg(const char *path);
 int sg_path_is_tmp(const char *path);
 int sg_valid_save_path(const char *path, uint32_t uid, const char *title, int *is_ps4_out);
 void sg_format_user(char out[9], uint32_t uid);
+
+/* ---- Unicode-aware text limits and sync normalization ---- */
+int sg_utf8_count_span(const char *s, size_t n);
+/* Trim ASCII whitespace and enforce at most SG_NOTE_MAX_CHARS Unicode code points.
+ * Returns 0 on success, -1 when too long or the buffer is too small. */
+int sg_note_normalize(char *out, size_t cap, const char *in);
+/* Trim ASCII whitespace, reject control characters and enforce a UTF-8 byte limit. */
+int sg_sync_text_normalize(char *out, size_t cap, const char *in, int required, size_t max_bytes);
 
 /* ---- misc ---- */
 int64_t sg_now_ts(void);
